@@ -18,13 +18,53 @@ h1{text-wrap:balance}
 #sections:has(>section:only-child){grid-template-columns:minmax(0,1fr);max-width:820px;margin-inline:auto}
 @media(max-width:960px){.news-masthead{padding:0 12px}header .original-articles{position:static;justify-content:center;margin:5px auto -5px;min-height:40px;padding:8px 4px}}
 @media(max-width:520px){header{padding:19px 12px 12px}.news-masthead{padding:0}#lead{padding:18px 5px 20px}#lead a{font-size:clamp(24px,6.7vw,35px)}}
+
+/* Summaries are opt-in and share the original publisher/date line. */
+.story-meta{display:flex;align-items:baseline;justify-content:space-between;gap:4px 10px;flex-wrap:wrap}
+#lead .story-meta{justify-content:center}
+.story-meta small{min-width:0}
+.summary-toggle{flex:0 0 auto;border:0;background:transparent;padding:3px 0;color:#785817;font:600 11px/1.35 system-ui;cursor:pointer;white-space:nowrap}
+.summary-toggle:hover{text-decoration:underline;color:#c8391a}
+.summary-toggle::after{content:' ▸';font-size:10px}
+.summary-toggle[aria-expanded="true"]::after{content:' ▾'}
+.summary-panel{margin-top:9px;padding:10px 12px;background:#f5f0e8;border-left:2px solid #b8922a;color:#342f29;text-align:left;font:13px/1.55 system-ui;overflow-wrap:anywhere}
+.summary-panel[hidden]{display:none}
+.summary-panel p{margin:0}
+.summary-panel ul{margin:4px 0 0;padding-left:18px;columns:1}
+.summary-panel li+li{margin-top:5px}
+.summary-panel .summary-credit{font-size:11px;line-height:1.35;color:#625e57;margin-bottom:6px;font-weight:600}
+.summary-panel .summary-topics{font-size:11px;line-height:1.45;color:#625e57;margin-top:7px}
+#lead .summary-panel{max-width:720px;margin:9px auto 0}
 </style></head><body><header><div class="news-masthead"><div class="news-brand"><h1><a href="/">The Cerf <span>Report</span></a></h1><p>News Without Barriers</p></div><a class="original-articles" href="/">Cerf Report Articles <span aria-hidden="true">→</span></a></div></header><nav id="nav" aria-label="News categories"></nav><main class="wrap"><div class="tools"><input id="search" type="search" placeholder="Search headlines or publishers" aria-label="Search headlines"><button id="refresh">Refresh</button></div><p id="status" role="status">Checking publishers…</p><details><summary>Source status and access policy</summary><p>We link to original publisher headlines. We check the news article page for open access and exclude pages with detected subscription barriers or uncertain access. Publishers may change access by location, account, or reading history.</p><ul id="health"></ul></details><div id="lead" hidden></div><div id="sections"></div><noscript>Enable JavaScript to load checked news headlines.</noscript><footer>Direct links to the original reporting. No reader account or portal advertising. <a href="/">Read David Cerf's independent analysis</a>.</footer></main><script>
 const cats={political:'US Politics',world:'World News',finance:'Markets',business:'Business',technology:'Technology',science:'Science'};
 const $=id=>document.getElementById(id);let data={},seq=0;const selected=location.pathname.split('/')[2];const keys=Object.hasOwn(cats,selected)?[selected]:Object.keys(cats);
 function node(tag,text){const n=document.createElement(tag);if(text)n.textContent=text;return n}
 for(const [k,v] of [['','All news'],...Object.entries(cats)]){const a=node('a',v);a.href='/news/'+(k?k+'/':'');if(k===(keys.length===1?keys[0]:'')){a.className='active';a.setAttribute('aria-current','page')} $('nav').append(a)}
 function valid(a){try{return new URL(a.url).protocol==='https:'&&typeof a.title==='string'&&Number.isFinite(a.date)}catch{return false}}
-function story(a){const n=node('article'),l=node('a',a.title);l.href=a.url;l.target='_blank';l.rel='noopener noreferrer';n.append(l,node('small',a.source+' · '+new Date(a.date).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})));return n}
+// Keep the reader's expanded summaries open through feed refreshes.
+const openSummaries=new Set();let summarySequence=0;
+function summaryData(a){
+ const s=a.summary;if(!s||typeof s!=='object')return null;
+ if(s.kind==='editorial'&&Array.isArray(s.items)&&s.items.length>0&&s.items.length<=3&&s.items.every(v=>typeof v==='string'&&v.trim()&&v.length<=280))return {kind:s.kind,items:s.items};
+ if(['publisher','highlight-excerpt'].includes(s.kind)&&typeof s.text==='string'&&s.text.trim()&&s.text.length<=500)return {kind:s.kind,text:s.text,topics:Array.isArray(s.topics)?s.topics.filter(t=>typeof t==='string'&&t.length<=70).slice(0,3):[]};
+ return null;
+}
+function story(a){
+ const n=node('article'),l=node('a',a.title),meta=node('div');l.href=a.url;l.target='_blank';l.rel='noopener noreferrer';meta.className='story-meta';
+ meta.append(node('small',a.source+' · '+new Date(a.date).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})));
+ n.append(l,meta);
+ const s=summaryData(a);if(!s)return n;
+ const button=node('button','Summary'),panel=node('div'),id='story-summary-'+(++summarySequence);
+ button.type='button';button.className='summary-toggle';button.setAttribute('aria-label','Summary: '+a.title);button.setAttribute('aria-controls',id);panel.className='summary-panel';panel.id=id;
+ const label=s.kind==='editorial'?'Cerf Report summary · Based on '+a.source+' reporting':s.kind==='highlight-excerpt'?'Publisher highlight excerpt · '+a.source:'Publisher description · '+a.source;
+ const credit=node('p',label);credit.className='summary-credit';panel.append(credit);
+ if(s.items){const list=node('ul');for(const item of s.items)list.append(node('li',item));panel.append(list)}
+ else {panel.append(node('p',s.text));if(s.topics?.length){const topics=node('p','Reporting highlights: '+s.topics.join(' · '));topics.className='summary-topics';panel.append(topics)}}
+ const setOpen=open=>{panel.hidden=!open;button.setAttribute('aria-expanded',String(open));};
+ setOpen(openSummaries.has(a.url));
+ button.onclick=()=>{const open=panel.hidden;if(open)openSummaries.add(a.url);else openSummaries.delete(a.url);setOpen(open)};
+ meta.append(button);n.append(panel);return n;
+}
 function render(){
  const q=$('search').value.toLowerCase().trim(),seen=new Set(),sections=[],all=[];
  for(const k of keys){const d=data[k];const list=(d?.articles||[]).filter(a=>valid(a)&&(a.title+' '+a.source).toLowerCase().includes(q)).filter(a=>{const t=a.title.toLowerCase().replace(/\W/g,'');if(seen.has(t)||seen.has(a.url))return false;seen.add(t);seen.add(a.url);return true});all.push(...list);sections.push({k,d,list})}
