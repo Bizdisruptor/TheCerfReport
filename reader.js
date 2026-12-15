@@ -26,18 +26,18 @@ async function connect(user) {
   el('member').hidden = false;
   el('reader-name').textContent = 'Signed in as ' + user.email;
   readerSession = {save: async () => {throw Error();}};
-  el('preferences-note').textContent = 'Loading saved topics…';
+  el('preferences-note').textContent = 'Loading preferences…';
   const data = await profile(user);
   readerSession = {
-    async save(next) {
+    async save(next,choice) {
       if ((await getUser())?.id !== user.id) throw Error();
-      await updateUser({data:{cerf_topics:next}});
+      await updateUser({data:{cerf_topics:next,cerf_language:choice}});
     }
   };
-  applyTopics(data.topics ?? storedTopics());
+  applyTopics(data.topics ?? storedTopics(),data.language);
   el('preferences-note').textContent = data.topics === null
-    ? 'Choose Save topics to sync these choices across devices.'
-    : 'Your topics sync across devices when you save.';
+    ? 'Choose Save preferences to sync these choices across devices.'
+    : 'Your preferences sync across devices when you save.';
 }
 
 async function run(action, failure) {
@@ -60,7 +60,7 @@ form.onsubmit = event => {
         return;
       }
       const chosen = [...el('topic-options').querySelectorAll('input:checked')].map(input => input.value);
-      await signup(email.value.trim(), password.value, {cerf_topics:chosen});
+      await signup(email.value.trim(), password.value, {cerf_topics:chosen,cerf_language:el('language').value});
       password.value = '';
       message('Check your email for a confirmation link. If you already have an account, sign in.');
       return;
@@ -78,7 +78,7 @@ el('forgot').onclick = () => {
 el('logout').onclick = () => run(async () => {
   await logout();
   readerSession = null;
-  applyTopics(storedTopics());
+  applyTopics(storedTopics(),storedLanguage());
   el('guest').hidden = false;
   el('member').hidden = true;
   el('reader-name').textContent = '';
@@ -107,4 +107,4 @@ run(async () => {
   const user = await getUser();
   if (user) await connect(user);
 }, callback ? 'Unable to finish verification. Try signing in or request a new link.'
-            : 'Account sync unavailable. Reload to try again.');
+            : 'Account sync unavailable. Reload to try again.').finally(startNews);

@@ -1,0 +1,53 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+import {assess,handler,balancedPublish} from '../netlify/functions/cerf-news.mjs';
+
+const en='The government announced a new plan to improve public transportation in the city and officials said the changes will take effect next year. The first buses will run between the downtown station and the hospital, where workers have been asking for better service for several years. A public meeting will be held on Thursday to discuss how the new routes will connect with the railway. Residents who cannot attend can send their comments to the council by mail or through its website. The mayor said the budget would also cover repairs to the roads near the schools and the construction of two new shelters for passengers waiting in the rain. The project will be funded by the state.';
+const es='El gobierno anunció un nuevo plan para mejorar el transporte público en la ciudad y las autoridades dijeron que los cambios comenzarán el próximo año. Los primeros autobuses circularán entre la estación del centro y el hospital, donde los trabajadores llevan varios años pidiendo un mejor servicio. El jueves se celebrará una reunión pública para explicar cómo se conectarán las nuevas rutas con el ferrocarril. Los vecinos que no puedan asistir podrán enviar sus comentarios al ayuntamiento por correo o a través de su página web. La alcaldesa dijo que el presupuesto también cubriría las reparaciones de las calles cercanas a las escuelas y la construcción de dos nuevas paradas para los pasajeros que esperan bajo la lluvia. El estado financiará las obras.';
+function page(body,lang='',inLanguage){
+ return '<html lang="'+lang+'"><script type="application/ld+json">'+JSON.stringify({'@type':'NewsArticle',inLanguage,isAccessibleForFree:true})+'</script><article><p>'+body+'</p></article></html>';
+}
+test('destination declarations, body fallback and uncertain or conflicting evidence',()=>{
+ for(const [html,expected] of [[page(en),'en'],[page(en,'en-US','en_GB'),'en'],[page(es,'es-MX'),'es'],
+  [page(es,'en'),'unknown'],[page(en,'en','es'),'unknown'],[page(en+es,'en'),'unknown'],[page('word '.repeat(180)),'unknown']]){
+  const evidence={};
+  assert.equal(assess(html,'https://www.npr.org/story',200,'political',evidence),'screened');
+  assert.equal(evidence.language,expected);
+ }
+});
+test('English feed with same-title Spanish and English destinations, independent cache and default',async t=>{
+ const items=['spanish','english','unknown'].map(id=>'<item><title>City transportation plan</title><link>https://www.npr.org/'+id+'</link><pubDate>'+new Date().toUTCString()+'</pubDate></item>').join('');
+ t.mock.method(globalThis,'fetch',async url=>{
+  url=String(url);
+  if(url.includes('feeds.npr.org'))return new Response('<rss><channel><language>en</language>'+items+'</channel></rss>');
+  if(url.endsWith('/spanish'))return new Response(page(es,'es'));
+  if(url.endsWith('/english'))return new Response(page(en,'en'));
+  if(url.endsWith('/unknown'))return new Response(page('word '.repeat(180)));
+  return new Response(null,{status:404});
+ });
+ for(const language of [undefined,'es','en']){
+  const result=await handler({queryStringParameters:{category:'political',language}});
+  assert.match(result.headers['Netlify-Vary'],/language/);
+  assert.deepEqual(JSON.parse(result.body).articles.map(a=>a.url),['https://www.npr.org/'+(language==='es'?'spanish':'english')]);
+ }
+});
+test('Markets orders by date across publishers and priority levels',()=>{
+ const rows=[1,3,2,4].map(date=>({date,category:'finance',title:date===1?'Record earnings surge':'Update',url:'https://'+(date===2?'abcnews.com':'npr.org')+'/'+date}));
+ assert.deepEqual(balancedPublish(rows).map(a=>a.date),[4,3,2,1]);
+});
+test('guest choice survives reload and defaults to English on invalid storage',async()=>{
+ const script=readFileSync(new URL('../news/index.html',import.meta.url),'utf8').split('<script>').at(-1).split('</script>')[0];
+ const storage=new Map(),localStorage={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)};
+ const context={localStorage,location:{pathname:'/news/'},document:{getElementById:()=>({})}};
+ const boot=()=>vm.runInNewContext(script.slice(0,script.indexOf("$('preferences-toggle').onclick"))+
+  ';({language})', {...context});
+ assert.equal(boot().language,'en');
+ const save=vm.runInNewContext(script.slice(0,script.indexOf("$('preferences-toggle').onclick"))+';applyTopics=()=>{};saveTopics',context);
+ await save(['world'],'es');
+ assert.equal(boot().language,'es');
+ assert.equal(storage.get('cerf-news-topics-v1'),'["world"]');
+ storage.set('cerf-news-language-v1','bad');
+ assert.equal(boot().language,'en');
+});

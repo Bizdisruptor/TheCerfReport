@@ -23,7 +23,8 @@ export default async function reader(request) {
     const user = await response.json();
     if (!user.id || !user.confirmed_at) return reply({}, 401);
     const topics = user.user_metadata?.cerf_topics;
-    return reply({id:user.id, topics:Array.isArray(topics) ? topics : null, plan:membership(user)});
+    const language = user.user_metadata?.cerf_language;
+    return reply({id:user.id, language:['en','es','fr'].includes(language) ? language : 'en', topics:Array.isArray(topics) ? topics : null, plan:membership(user)});
   } catch {
     return reply({}, 503);
   }
