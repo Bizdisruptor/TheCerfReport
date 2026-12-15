@@ -32,6 +32,7 @@ async function connect(user) {
     fetch('/news/api?category=sources').then(r=>r.ok?r.json():[]).catch(()=>[])]);
   sourceNames=Array.isArray(names)?names:[];
   readerSession = {
+    ready:true,
     async save(next,choice,excluded) {
       if ((await getUser())?.id !== user.id) throw Error();
       await updateUser({data:{cerf_topics:next,cerf_language:choice,cerf_hidden_sources:excluded}});
@@ -89,7 +90,7 @@ el('logout').onclick = () => run(async () => {
   el('guest').hidden = false;
   el('member').hidden = true;
   el('reader-name').textContent = '';
-  el('preferences-note').textContent = 'Guest choices stay on this device.';
+  el('preferences-note').textContent = 'Register for free or sign in to save your preferences.';
 }, 'Sign out failed. Please try again.');
 
 function showAccount(register){

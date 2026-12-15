@@ -42,7 +42,7 @@ test('Markets orders by date across publishers and priority levels',()=>{
  const rows=[1,3,2,4].map(date=>({date,category:'finance',title:date===1?'Record earnings surge':'Update',url:'https://'+(date===2?'abcnews.com':'npr.org')+'/'+date}));
  assert.deepEqual(balancedPublish(rows).map(a=>a.date),[4,3,2,1]);
 });
-test('guest choice survives reload and defaults to English on invalid storage',async()=>{
+test('existing guest settings remain readable but only signed-in readers can save',async()=>{
  const script=readFileSync(new URL('../news/index.html',import.meta.url),'utf8').split('<script>').at(-1).split('</script>')[0];
  const storage=new Map(),localStorage={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)};
  const context={localStorage,location:{pathname:'/news/'},document:{getElementById:()=>({})}};
@@ -50,9 +50,12 @@ test('guest choice survives reload and defaults to English on invalid storage',a
   ';({language})', {...context});
  assert.equal(boot().language,'en');
  const save=vm.runInNewContext(script.slice(0,script.indexOf("$('preferences-toggle').onclick"))+';applyTopics=()=>{};saveTopics',context);
- await save(['world'],'es');
+ assert.equal(await save(['world'],'es'),false);
+ assert.equal(storage.size,0);
+ assert.match(readFileSync(new URL('../news/index.html',import.meta.url),'utf8'),/id="preferences-save" disabled/);
+ storage.set('cerf-news-language-v1','es');
  assert.equal(boot().language,'es');
- assert.equal(storage.get('cerf-news-topics-v1'),'["world"]');
+
  storage.set('cerf-news-language-v1','bad');
  assert.equal(boot().language,'en');
 });
