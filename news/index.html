@@ -35,11 +35,80 @@ h1{text-wrap:balance}
 .summary-panel .summary-credit{font-size:11px;line-height:1.35;color:#625e57;margin-bottom:6px;font-weight:600}
 .summary-panel .summary-topics{font-size:11px;line-height:1.45;color:#625e57;margin-top:7px}
 #lead .summary-panel{max-width:720px;margin:9px auto 0}
-</style></head><body><header><div class="news-masthead"><div class="news-brand"><h1><a href="/">The Cerf <span>Report</span></a></h1><p>News Without Barriers</p></div><a class="original-articles" href="/">Cerf Report Articles <span aria-hidden="true">→</span></a></div></header><nav id="nav" aria-label="News categories"></nav><main class="wrap"><div class="tools"><input id="search" type="search" placeholder="Search headlines or publishers" aria-label="Search headlines"><button id="refresh">Refresh</button></div><p id="status" role="status">Checking publishers…</p><details><summary>Source status and access policy</summary><p>We link to original publisher headlines. We check the news article page for open access and exclude pages with detected subscription barriers or uncertain access. Publishers may change access by location, account, or reading history.</p><ul id="health"></ul></details><div id="lead" hidden></div><div id="sections"></div><noscript>Enable JavaScript to load checked news headlines.</noscript><footer>Direct links to the original reporting. No reader account or portal advertising. <a href="/">Read David Cerf's independent analysis</a>.</footer></main><script>
-const cats={political:'US Politics',world:'World News',finance:'Markets',business:'Business',technology:'Technology',science:'Science'};
-const $=id=>document.getElementById(id);let data={},seq=0;const selected=location.pathname.split('/')[2];const keys=Object.hasOwn(cats,selected)?[selected]:Object.keys(cats);
+/* Optional topics and the homepage's editorial identity. */
+#preferences{border:1px solid #d4c9b8;border-radius:4px;padding:16px;margin:12px 0;background:#f5f0e8;font:13px system-ui}
+#preferences[hidden]{display:none}
+#preferences fieldset{border:0;padding:0;margin:0 0 10px}
+#preferences legend{font-weight:700;margin-bottom:9px}
+.topic-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px 15px}
+.topic-options label{display:flex;align-items:center;gap:8px;cursor:pointer}
+.topic-options input{min-width:0;flex:none;accent-color:#c8391a;width:16px;height:16px}
+.preference-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.preference-actions p{margin:4px 0;color:#625e57;font-size:12px}
+#preferences-save{background:#172e43;color:white;border-color:#172e43}
+.about-strip{background:#0f0e0d;color:#f5f0e8;border-top:1px solid #d4c9b8;padding:36px 24px}
+.about-strip-inner{max-width:820px;margin:auto}
+.about-title{font-size:clamp(24px,3vw,32px);line-height:1.2;margin:0 0 12px}
+.about-title em{color:#df6244}
+.about-body{font-size:16px;line-height:1.65;color:#d7cfc3}
+.about-signature{font-size:19px;font-weight:700;font-style:italic;color:#df6244;margin:20px 0 8px}
+.about-byline{font:600 11px system-ui;letter-spacing:.1em;text-transform:uppercase}
+footer{background:#0a0908;color:#bfb5a8;padding:32px 24px;text-align:center}
+.footer-inner{max-width:1100px;margin:auto}
+.footer-logo{font:700 20px Georgia,serif;color:#f5f0e8;margin-bottom:8px}
+.footer-tagline{font:italic 15px Georgia,serif;color:#df6244;margin-bottom:12px}
+.footer-text{font:11px/1.8 system-ui;letter-spacing:.04em}
+.footer-links{margin-top:16px;display:flex;justify-content:center;gap:14px 20px;flex-wrap:wrap;align-items:center}
+.footer-link{font:600 11px system-ui;letter-spacing:.08em;color:#c4baac;text-decoration:none;text-transform:uppercase}
+.footer-link:hover{color:#fff}
+.footer-link.bmc{color:#d9b65a;border:1px solid #8e743c;padding:7px 12px;border-radius:3px}
+.footer-link.bmc:hover{background:#d9b65a;color:#0a0908}
+</style></head><body><header><div class="news-masthead"><div class="news-brand"><h1><a href="/">The Cerf <span>Report</span></a></h1><p>News Without Barriers</p></div><a class="original-articles" href="/">Cerf Report Articles <span aria-hidden="true">→</span></a></div></header><nav id="nav" aria-label="News categories"></nav><main class="wrap"><div class="tools"><input id="search" type="search" placeholder="Search headlines or publishers" aria-label="Search headlines"><button id="refresh">Refresh</button><button id="preferences-toggle" type="button" aria-expanded="false" aria-controls="preferences">My topics</button></div><section id="preferences" hidden aria-label="News preferences"><fieldset><legend>Choose your news topics</legend><div class="topic-options" id="topic-options"></div></fieldset><div class="preference-actions"><button type="button" id="preferences-save">Save topics</button><button type="button" id="preferences-reset">Restore defaults</button><p id="preferences-note">Saved on this device. No account required.</p></div></section><p id="status" role="status">Checking publishers…</p><details><summary>Source status and access policy</summary><p>We link to original publisher headlines. We check the news article page for open access and exclude pages with detected subscription barriers or uncertain access. Publishers may change access by location, account, or reading history.</p><ul id="health"></ul></details><div id="lead" hidden></div><div id="sections"></div><noscript>Enable JavaScript to load checked news headlines.</noscript></main><section class="about-strip" aria-label="About The Cerf Report">
+  <div class="about-strip-inner">
+    <div>
+      <!-- UPDATED: About title is now declarative, not interrogative. Leads with positioning. -->
+      <h2 class="about-title">Most commentary tells you what's <em>inevitable</em>.</h2>
+      <!-- UPDATED: About body replaced with the branding guide positioning. Leads with what the publication does differently, not a list of topics. -->
+      <div class="about-body">
+        <p>The Cerf Report treats the world as a series of choices — made by specific people, for specific reasons, and always open to being made differently.</p>
+        <p>I've spent more than thirty years bringing products and companies to market across the U.S., Europe, and Asia. The first question I learned to ask wasn't "can we do it?" — it was "should we do it?" The Cerf Report applies that same discipline to the systems running the world: economic policy, geopolitical strategy, technology infrastructure, and constitutional governance.</p>
+        <p>Not "here's what's happening to you." Here's what is actually being chosen, by whom, for what reasons, and what the real alternatives are.</p>
+      </div>
+      <p class="about-signature">There are always choices.</p>
+      <div class="about-byline">— David Cerf, Founder &amp; Editor</div>
+    </div>
+  </div>
+</section><footer>
+  <div class="footer-inner">
+    <div class="footer-logo">The Cerf Report</div>
+    <!-- NEW: signature line in the footer creates a final bookend on every page -->
+    <div class="footer-tagline">There are always choices.</div>
+    <div class="footer-text">A publication of Disruptive Business Solutions, LLC<br>© 2026 Disruptive Business Solutions, LLC. All rights reserved.</div>
+    <div class="footer-links">
+      <a href="https://www.thecerfreport.com" class="footer-link">TheCerfReport.com</a>
+      <a href="https://thecerfreport.substack.com" class="footer-link">Substack</a>
+      <a href="https://x.com/TheCerfReport" class="footer-link">@TheCerfReport</a>
+      <a href="/about/" class="footer-link">About</a>
+      <!-- NEW: gold-bordered BMC link in footer for redundancy -->
+      <a href="https://buy.stripe.com/6oE6oCaWY7eHfyEbII" class="footer-link bmc" target="_blank" rel="noopener">☕ Buy Me a Coffee</a>
+    </div>
+  </div>
+</footer><script>
+const cats={political:'US Politics',world:'World News',finance:'Markets',business:'Business',technology:'Technology',science:'Science',sports:'Sports',mountain_biking:'Mountain Biking',snowboarding:'Snowboarding',farming:'Farming'};
+const defaults=['political','world','finance','business','technology','science'];
+const $=id=>document.getElementById(id);let data={},seq=0;const selected=location.pathname.split('/')[2];
+const PREF='cerf-news-topics-v1';
+function storedTopics(){try{const x=JSON.parse(localStorage.getItem(PREF));if(Array.isArray(x))return Object.keys(cats).filter(k=>x.includes(k))}catch{}return [...defaults]}
+let topics=storedTopics(),keys=Object.hasOwn(cats,selected)?[selected]:topics;
 function node(tag,text){const n=document.createElement(tag);if(text)n.textContent=text;return n}
-for(const [k,v] of [['','All news'],...Object.entries(cats)]){const a=node('a',v);a.href='/news/'+(k?k+'/':'');if(k===(keys.length===1?keys[0]:'')){a.className='active';a.setAttribute('aria-current','page')} $('nav').append(a)}
+function nav(){ $('nav').replaceChildren();for(const [k,v] of [['','All news'],...Object.entries(cats).filter(([k])=>topics.includes(k)||k===selected)]){const a=node('a',v);a.href='/news/'+(k?k+'/':'');if(k===(Object.hasOwn(cats,selected)?selected:'')){a.className='active';a.setAttribute('aria-current','page')} $('nav').append(a)} }
+function topicControls(){ $('topic-options').replaceChildren();for(const [k,v] of Object.entries(cats)){const label=node('label'),input=node('input');input.type='checkbox';input.value=k;input.checked=topics.includes(k);label.append(input,document.createTextNode(v));$('topic-options').append(label)}}
+function saveTopics(next){topics=Object.keys(cats).filter(k=>next.includes(k));try{localStorage.setItem(PREF,JSON.stringify(topics));$('preferences-note').textContent='Saved on this device. No account required.'}catch{$('preferences-note').textContent='Saved for this visit only; browser storage is unavailable.'}
+ keys=Object.hasOwn(cats,selected)?[selected]:topics;nav();topicControls();render();load();}
+$('preferences-toggle').onclick=()=>{const open=$('preferences').hidden;$('preferences').hidden=!open;$('preferences-toggle').setAttribute('aria-expanded',String(open));if(open)topicControls()};
+$('preferences-save').onclick=()=>{const next=[...$('topic-options').querySelectorAll('input:checked')].map(el=>el.value);saveTopics(next);if(Object.hasOwn(cats,selected)&&!next.includes(selected)){location.href='/news/';return}$('preferences').hidden=true;$('preferences-toggle').setAttribute('aria-expanded','false')};
+$('preferences-reset').onclick=()=>{saveTopics(defaults);if(Object.hasOwn(cats,selected)&&!defaults.includes(selected))location.href='/news/'};
+nav();topicControls();
 function valid(a){try{return new URL(a.url).protocol==='https:'&&typeof a.title==='string'&&Number.isFinite(a.date)}catch{return false}}
 // Keep the reader's expanded summaries open through feed refreshes.
 const openSummaries=new Set();let summarySequence=0;
@@ -65,19 +134,23 @@ function story(a){
  button.onclick=()=>{const open=panel.hidden;if(open)openSummaries.add(a.url);else openSummaries.delete(a.url);setOpen(open)};
  meta.append(button);n.append(panel);return n;
 }
+function titleWords(t){return new Set(t.toLowerCase().match(/[a-z0-9]+/g)||[])}
+function nearDuplicate(a,b){const x=titleWords(a),y=titleWords(b);if(x.size<7||y.size<7)return false;const shared=[...x].filter(v=>y.has(v)).length;return shared/(x.size+y.size-shared)>=.85}
 function render(){
- const q=$('search').value.toLowerCase().trim(),seen=new Set(),sections=[],all=[];
- for(const k of keys){const d=data[k];const list=(d?.articles||[]).filter(a=>valid(a)&&(a.title+' '+a.source).toLowerCase().includes(q)).filter(a=>{const t=a.title.toLowerCase().replace(/\W/g,'');if(seen.has(t)||seen.has(a.url))return false;seen.add(t);seen.add(a.url);return true});all.push(...list);sections.push({k,d,list})}
- all.sort((a,b)=>b.date-a.date);const lead=!q&&keys.length>1?all[0]:null;
- $('lead').replaceChildren();$('lead').hidden=!lead;if(lead)$('lead').append(node('small','LATEST HEADLINE'),story(lead));
- $('sections').replaceChildren();for(const {k,d,list} of sections){const s=node('section');s.append(node('h2',cats[k]));for(const a of list)if(a!==lead)s.append(story(a));if(!list.length)s.append(node('small',!d?'Checking sources…':d.error?'Feed check unavailable.':q?'No matching headlines.':'No additional articles passed access screening.'));$('sections').append(s)}
+ const q=$('search').value.toLowerCase().trim(),seen=new Set(),titles=[],sections=[],all=[];
+ for(const k of keys){const d=data[k];const list=(d?.articles||[]).filter(a=>valid(a)&&(a.title+' '+a.source).toLowerCase().includes(q)).filter(a=>{const t=a.title.toLowerCase().replace(/\W/g,'');if(seen.has(t)||seen.has(a.url)||titles.some(x=>nearDuplicate(x,a.title)))return false;seen.add(t);seen.add(a.url);titles.push(a.title);return true});all.push(...list);sections.push({k,d,list})}
+ all.sort((a,b)=>(b.priority||0)-(a.priority||0)||b.date-a.date);const lead=!q&&keys.length>1?all[0]:null;
+ $('lead').replaceChildren();$('lead').hidden=!lead;if(lead)$('lead').append(node('small',lead.priority>=2?'TOP HEADLINE':'LATEST HEADLINE'),story(lead));
+ $('sections').replaceChildren();for(const {k,d,list} of sections){if(!q&&d&&!d.error&&!list.length&&keys.length>1)continue;const s=node('section');s.append(node('h2',cats[k]));for(const a of list)if(a!==lead)s.append(story(a));if(!list.length)s.append(node('small',!d?'Checking sources…':d.error?'Feed check unavailable.':q?'No matching headlines.':'No additional articles passed access screening.'));$('sections').append(s)}
+ if(!keys.length){const empty=node('p','No topics selected. Choose My topics to customize your news.');$('sections').append(empty)}
  $('health').replaceChildren();for(const k of keys){for(const a of data[k]?.sources||[])$('health').append(node('li',cats[k]+' · '+a.source+': '+a.state));}
 }
 async function load(){
  const n=++seq;$('refresh').disabled=true;$('status').textContent='Checking publisher feeds and article access…';
  await Promise.all(keys.map(async k=>{try{const r=await fetch('/news/api?category='+encodeURIComponent(k));if(!r.ok)throw Error();const d=await r.json();if(!Array.isArray(d.articles))throw Error();if(n===seq){data[k]=d;render()}}catch{if(n===seq){data[k]={error:true};render()}}}));
- if(n===seq){const articles=Object.values(data).flatMap(d=>d.articles||[]).filter(valid),count=new Set(articles.map(a=>a.url)).size,checks=Object.values(data).map(d=>d.checked).filter(Number.isFinite),failed=Object.values(data).filter(d=>d.error||d.sources?.every(s=>s.state==='unavailable')).length;
+ if(n===seq){const visible=keys.map(k=>data[k]).filter(Boolean),articles=visible.flatMap(d=>d.articles||[]).filter(valid),count=new Set(articles.map(a=>a.url)).size,checks=visible.map(d=>d.checked).filter(Number.isFinite),failed=visible.filter(d=>d.error||d.sources?.every(s=>s.state==='unavailable')).length;
  $('status').textContent=count+' screened headlines'+(checks.length?' · Oldest category check '+new Date(Math.min(...checks)).toLocaleTimeString():'')+(failed?' · '+failed+' unavailable categories':'');$('refresh').disabled=false}
 }
 $('search').oninput=render;$('refresh').onclick=load;render();load();setInterval(()=>{if(!document.hidden)load()},900000);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!$('refresh').disabled)load()});
 </script></body></html>
+
