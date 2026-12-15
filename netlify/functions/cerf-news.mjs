@@ -22,6 +22,35 @@ const feeds = {
       [
         "propublica.org"
       ]
+    ],
+    [
+      "ABC News",
+      "https://abcnews.com/abcnews/politicsheadlines",
+      [
+        "abcnews.com",
+        "abcnews.go.com"
+      ]
+    ],
+    [
+      "CBS News",
+      "https://www.cbsnews.com/latest/rss/politics",
+      [
+        "cbsnews.com"
+      ]
+    ],
+    [
+      "NBC News",
+      "https://feeds.nbcnews.com/nbcnews/public/politics",
+      [
+        "nbcnews.com"
+      ]
+    ],
+    [
+      "NewsNation",
+      "https://www.newsnationnow.com/politics/feed/",
+      [
+        "newsnationnow.com"
+      ]
     ]
   ],
   "world": [
@@ -52,6 +81,35 @@ const feeds = {
       [
         "france24.com"
       ]
+    ],
+    [
+      "ABC News",
+      "https://abcnews.com/abcnews/internationalheadlines",
+      [
+        "abcnews.com",
+        "abcnews.go.com"
+      ]
+    ],
+    [
+      "CBS News",
+      "https://www.cbsnews.com/latest/rss/world",
+      [
+        "cbsnews.com"
+      ]
+    ],
+    [
+      "NBC News",
+      "https://feeds.nbcnews.com/nbcnews/public/world",
+      [
+        "nbcnews.com"
+      ]
+    ],
+    [
+      "NewsNation",
+      "https://www.newsnationnow.com/world/feed/",
+      [
+        "newsnationnow.com"
+      ]
     ]
   ],
   "finance": [
@@ -68,6 +126,28 @@ const feeds = {
       [
         "pbs.org"
       ]
+    ],
+    [
+      "ABC News",
+      "https://abcnews.com/abcnews/moneyheadlines",
+      [
+        "abcnews.com",
+        "abcnews.go.com"
+      ]
+    ],
+    [
+      "CBS News",
+      "https://www.cbsnews.com/latest/rss/moneywatch",
+      [
+        "cbsnews.com"
+      ]
+    ],
+    [
+      "NBC News",
+      "https://feeds.nbcnews.com/nbcnews/public/business",
+      [
+        "nbcnews.com"
+      ]
     ]
   ],
   "business": [
@@ -83,6 +163,28 @@ const feeds = {
       "https://www.pbs.org/newshour/feeds/rss/economy",
       [
         "pbs.org"
+      ]
+    ],
+    [
+      "ABC News",
+      "https://abcnews.com/abcnews/moneyheadlines",
+      [
+        "abcnews.com",
+        "abcnews.go.com"
+      ]
+    ],
+    [
+      "CBS News",
+      "https://www.cbsnews.com/latest/rss/moneywatch",
+      [
+        "cbsnews.com"
+      ]
+    ],
+    [
+      "NBC News",
+      "https://feeds.nbcnews.com/nbcnews/public/business",
+      [
+        "nbcnews.com"
       ]
     ]
   ],
@@ -162,6 +264,28 @@ const feeds = {
       [
         "npr.org"
       ]
+    ],
+    [
+      "ABC News",
+      "https://abcnews.com/abcnews/technologyheadlines",
+      [
+        "abcnews.com",
+        "abcnews.go.com"
+      ]
+    ],
+    [
+      "CBS News",
+      "https://www.cbsnews.com/latest/rss/technology",
+      [
+        "cbsnews.com"
+      ]
+    ],
+    [
+      "NBC News",
+      "https://feeds.nbcnews.com/nbcnews/public/tech",
+      [
+        "nbcnews.com"
+      ]
     ]
   ],
   "science": [
@@ -178,12 +302,31 @@ const feeds = {
       [
         "pbs.org"
       ]
+    ],
+    [
+      "CBS News",
+      "https://www.cbsnews.com/latest/rss/science",
+      [
+        "cbsnews.com"
+      ]
+    ],
+    [
+      "NBC News",
+      "https://feeds.nbcnews.com/nbcnews/public/science",
+      [
+        "nbcnews.com"
+      ]
     ]
   ]
 };
 const parser = new XMLParser({ignoreAttributes:false,processEntities:false,parseTagValue:false,removeNSPrefix:true});
 const cache = new Map();
 const OPEN = new Set(['npr.org','pbs.org','propublica.org','aljazeera.com','france24.com']);
+// Open-article routes verified against anonymous article requests and ordinary reader access.
+function approvedOpenRoute(u){
+ const h=u.hostname,p=u.pathname;
+ return [...OPEN].some(d=>domainMatch(h,d)) || ((domainMatch(h,'abcnews.com')||domainMatch(h,'abcnews.go.com'))&&/^\/[^/]+\/(story|wireStory)\//i.test(p)) || (domainMatch(h,'cbsnews.com')&&p.startsWith('/news/')) || (domainMatch(h,'newsnationnow.com')&&/^\/(politics|world|us-news)\//.test(p));
+}
 const blockedTypes = /OpinionNewsArticle|ReviewNewsArticle|AdvertiserContentArticle|SponsoredContentArticle/i;
 const articleTypes = /^(NewsArticle|ReportageNewsArticle|Article|AnalysisNewsArticle)$/i;
 const badLabel = /(?:^|[/\s-])(opinion|editorial|sponsored|advertorial|press-release|shopping|deals|reviews?)(?:$|[/\s-])/i;
@@ -204,7 +347,7 @@ export function assess(html,url,status=200) {
  const restricted=o=>o.isAccessibleForFree===false||o.isAccessibleForFree==='false'||o.requiresSubscription===true||o.requiresSubscription==='true';
  if(records.some(restricted)||news.some(o=>[o.hasPart].flat().filter(Boolean).some(restricted)))return 'restricted';
  if(news.some(o=>badLabel.test(String(o.articleSection||''))))return 'not-news';
- if(/(?:^|\/)(?:opinion|editorial|reviews?|shopping|deals|sponsored|advertorial|press-releases?)(?:\/|$)/i.test(new URL(url).pathname))return 'not-news';
+ if(/(?:^|\/)(?:opinion|editorial|reviews?|shopping|deals|sponsored|advertorial|press-releases?|video|podcasts?|insider)(?:\/|$)/i.test(new URL(url).pathname))return 'not-news';
  if(!news.length)return 'unknown';
  $('script,style,noscript,template,iframe,nav,footer,aside,header,[hidden],[aria-hidden="true"]').remove();
  const body=$('body').text().replace(/\s+/g,' ');
@@ -218,8 +361,12 @@ export function assess(html,url,status=200) {
  const explicit=news.some(o=>o.isAccessibleForFree===true||o.isAccessibleForFree==='true');
  // For approved open-web newsrooms, substantial visible reporting is affirmative evidence;
  // mixed-access publishers must also explicitly mark the article free.
- if(!explicit&&![...OPEN].some(d=>domainMatch(hostname,d)))return 'unknown';
+ if(!explicit&&!approvedOpenRoute(new URL(url)))return 'unknown';
  return 'screened';
+}
+export function creditedSource(html,source){
+ const records=jsonRecords(load(html));
+ return records.some(o=>[o['@type']].flat().some(t=>articleTypes.test(String(t))) && [o.author].flat().filter(Boolean).some(a=>/\bAssociated Press\b/i.test(typeof a==='string'?a:String(a.name||''))))?'AP via '+source:source;
 }
 function clean(s){
  const raw=typeof s==='object'?s?.['#text']??'':s??'';
@@ -257,23 +404,46 @@ async function sourceFeed([source,url,domains],category){
   return {source,items:rows,failed:false};
  }catch{return {source,items:[],failed:true}}
 }
+// Give each publisher a fair chance to be screened, irrespective of feed volume.
+function publisher(a){const host=new URL(a.url).hostname.replace(/^www\./,'');return host==='abcnews.go.com'?'abcnews.com':host.split('.').slice(-2).join('.');}
+export function balancedCandidates(results,max=24){
+ const buckets=new Map(),seen=new Set();
+ for(const a of results.flatMap(r=>r.items).sort((a,b)=>b.date-a.date)){
+  const k=a.title.toLowerCase().replace(/\W/g,'');
+  if(seen.has(k)||seen.has(a.url))continue;
+  seen.add(k);seen.add(a.url);
+  const pub=publisher(a);if(!buckets.has(pub))buckets.set(pub,[]);
+  const bucket=buckets.get(pub);if(bucket.length<5)bucket.push(a);
+ }
+ const out=[];
+ for(let i=0;i<5&&out.length<max;i++){
+  const batch=[...buckets.values()].map(b=>b[i]).filter(Boolean).sort((a,b)=>b.date-a.date);
+  out.push(...batch.slice(0,max-out.length));
+ }
+ return out;
+}
+export function balancedPublish(articles){
+ const buckets=new Map();
+ for(const a of articles.sort((a,b)=>b.date-a.date)){
+  const pub=publisher(a);if(!buckets.has(pub))buckets.set(pub,[]);
+  if(buckets.get(pub).length<3)buckets.get(pub).push(a);
+ }
+ // Ordering is by recency within each round. No publisher fills the top of a category.
+ const out=[];for(let i=0;i<3;i++)out.push(...[...buckets.values()].map(b=>b[i]).filter(Boolean).sort((a,b)=>b.date-a.date));
+ return out.slice(0,15);
+}
 export const handler=async event=>{
  if(event.httpMethod&&event.httpMethod!=='GET')return {statusCode:405,body:'Method not allowed'};
  const cat=event.queryStringParameters?.category??'political';
  if(!Object.hasOwn(feeds,cat))return {statusCode:400,body:'Invalid category'};
  const old=cache.get(cat);if(old&&Date.now()-old.time<900000)return old.response;
  const results=await Promise.all(feeds[cat].map(f=>sourceFeed(f,cat)));
- const seen=new Set(), perSource=new Map();
- const candidates=results.flatMap(r=>r.items).sort((a,b)=>b.date-a.date).filter(a=>{
-  const k=a.title.toLowerCase().replace(/\W/g,''),n=perSource.get(a.source)||0;
-  if(seen.has(k)||seen.has(a.url)||n>=6)return false;
-  seen.add(k);seen.add(a.url);perSource.set(a.source,n+1);return true;
- }).slice(0,14);
+ const candidates=balancedCandidates(results,24);
  const checked=await Promise.all(candidates.map(async a=>{
-  try{const p=await fetchText(a.url,a.domains);const url=normalize(new URL(p.url));const state=assess(p.html,url);return {state,article:{title:a.title,url,source:a.source,date:a.date,category:a.category}}}catch{return {state:'unavailable'}}
+  try{const p=await fetchText(a.url,a.domains);const url=normalize(new URL(p.url));const state=assess(p.html,url);return {state,article:{title:a.title,url,source:state==='screened'?creditedSource(p.html,a.source):a.source,date:a.date,category:a.category}}}catch{return {state:'unavailable'}}
  }));
  const unique=new Set();
- const articles=checked.filter(x=>x.state==='screened'&&!unique.has(x.article.url)&&unique.add(x.article.url)).map(x=>x.article);
+ const articles=balancedPublish(checked.filter(x=>x.state==='screened'&&!unique.has(x.article.url)&&unique.add(x.article.url)).map(x=>x.article));
  const response={statusCode:200,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'public,max-age=60','Netlify-CDN-Cache-Control':'public,max-age=900,durable','Netlify-Vary':'query=category','X-Content-Type-Options':'nosniff'},body:JSON.stringify({articles,checked:Date.now(),excluded:checked.length-articles.length,sources:results.map(r=>({source:r.source,state:r.failed?'unavailable':'retrieved'}))})};
  if(articles.length)cache.set(cat,{time:Date.now(),response});else response.headers['Netlify-CDN-Cache-Control']='public,max-age=120';
  return response;
