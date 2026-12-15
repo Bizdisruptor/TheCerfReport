@@ -463,6 +463,66 @@ function clean(s){
  const raw=typeof s==='object'?s?.['#text']??'':s??'';
  return load(String(raw),null,false).text().replace(/\s+/g,' ').trim();
 }
+// A brief link preview, not a reproduction of the story. Never use articleBody,
+// paywalled text, or full RSS content. Public sharing metadata is preferred.
+const summaryBoilerplate=/\b(?:appeared first on|subscribe (?:now|today|to read)|sign up for (?:our |the )?newsletter|read more at|all rights reserved|click here to read|advertiser content|sponsored content)\b/i;
+const wordCount=s=>s.trim().split(/\s+/).filter(Boolean).length;
+const summaryKey=s=>s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+function briefExcerpt(value,title,maxWords=25){
+ if(typeof value!=='string'||!value.trim())return '';
+ // Strip markup and whitespace; reject feed boilerplate and repeated headlines.
+ const $=load(value.slice(0,2400),null,false);$('script,style,noscript,template,iframe').remove();
+ const plain=$.root().text().replace(/\s+/g,' ').trim();
+ if(!plain||summaryBoilerplate.test(plain)||gateText.test(plain))return '';
+ const key=summaryKey(plain),headline=summaryKey(title);
+ if(!key||key===headline||(headline&&key.startsWith(headline)&&wordCount(key.slice(headline.length))<8)||wordCount(plain)<7)return '';
+ const words=plain.split(/\s+/);
+ if(words.length<=maxWords)return plain;
+ const prefix=words.slice(0,maxWords).join(' ');
+ // Always signal truncation; abbreviations can look like sentence endings.
+ return prefix.replace(/[,;:]+$/,'')+'…';
+}
+export function articleSummary(html,url,title,feedDescription=''){
+ const u=new URL(url),$=load(html);
+ // This editorial summary is an original paraphrase of the three reporting
+ // highlights David supplied for this exact story. It is not publisher text.
+ if(domainMatch(u.hostname,'propublica.org')&&u.pathname.replace(/\/$/,'')==='/article/alaska-schools-internet-gci'){
+  return {kind:'editorial',items:[
+   'Some Alaska districts face unusually high internet bills, financed mainly through a nationwide telephone surcharge.',
+   'Subsidy rules favor GCI over less expensive satellite service, even when that service is faster.',
+   'GCI’s longstanding political relationships have helped shape the subsidy system.'
+  ]};
+ }
+ // ProPublica exposes reporter-written highlights in a dedicated article block.
+ // Use short topical labels with a brief public description, not the whole block.
+ let topics=[];
+ if(domainMatch(u.hostname,'propublica.org')){
+  const block=$('.wp-block-propublica-reporting-highlights').first();
+  if(block.find('h3').text().trim()==='Reporting Highlights'){
+   topics=block.find('li > strong:first-child').map((_,e)=>$(e).text().trim().replace(/:$/,'')).get().filter(t=>t&&wordCount(t)<=4).slice(0,3);
+   while(topics.reduce((n,t)=>n+wordCount(t),0)>8)topics.pop();
+  }
+ }
+ const records=jsonRecords($).filter(o=>[o['@type']].flat().some(t=>articleTypes.test(String(t))));
+ const descriptions=[
+  ...records.map(o=>o.description),
+  $('meta[property="og:description"]').first().attr('content'),
+  $('meta[name="description"]').first().attr('content'),
+  feedDescription
+ ];
+ const budget=25-topics.reduce((n,t)=>n+wordCount(t),0);
+ for(const d of descriptions){
+  const excerpt=briefExcerpt(d,title,budget);
+  if(excerpt)return {kind:'publisher',text:excerpt,...(topics.length?{topics}:{})};
+ }
+ // If a dedicated highlights block has no description, use only a brief
+ // highlight excerpt and no labels so the total quotation stays within budget.
+ if(topics.length){
+  const excerpt=briefExcerpt($('.wp-block-propublica-reporting-highlights li').first().text(),title,25);
+  if(excerpt)return {kind:'highlight-excerpt',text:excerpt};
+ }
+ return undefined;
+}
 async function fetchText(url,domains,limit=2500000){
  let u=new URL(url);const signal=AbortSignal.timeout(8000);
  for(let i=0;i<4;i++){
@@ -489,7 +549,7 @@ async function sourceFeed([source,url,domains],category){
     const date=Date.parse(item.pubDate??item.published??item.updated??item.date);
     const labels=[item.category].flat().filter(Boolean).map(x=>typeof x==='object'?x['@_term']??x['#text']:x).join(' ');
     if(!title||!allowed(u,domains)||!Number.isFinite(date)||date>Date.now()+3600000||Date.now()-date>7*86400000||badLabel.test(u.pathname+' '+labels)||sportsTags(item.category)||/\b(sponsored|advertorial|gear deals|press release)\b/i.test(title))return [];
-    return [{title,url:normalize(u),source,date,category,domains}];
+    return [{title,url:normalize(u),source,date,category,domains,feedDescription:clean(item.description??item.summary??'').slice(0,2400)}];
    }catch{return []}
   });
   return {source,items:rows,failed:false};
@@ -531,7 +591,7 @@ export const handler=async event=>{
  const results=await Promise.all(feeds[cat].map(f=>sourceFeed(f,cat)));
  const candidates=balancedCandidates(results,24);
  const checked=await Promise.all(candidates.map(async a=>{
-  try{const p=await fetchText(a.url,a.domains);const url=normalize(new URL(p.url));const state=assess(p.html,url);return {state,article:{title:a.title,url,source:state==='screened'?creditedSource(p.html,a.source):a.source,date:a.date,category:a.category}}}catch{return {state:'unavailable'}}
+  try{const p=await fetchText(a.url,a.domains);const url=normalize(new URL(p.url));const state=assess(p.html,url);let summary;if(state==='screened'){try{summary=articleSummary(p.html,url,a.title,a.feedDescription)}catch{}}return {state,article:{title:a.title,url,source:state==='screened'?creditedSource(p.html,a.source):a.source,date:a.date,category:a.category,...(summary?{summary}:{})}}}catch{return {state:'unavailable'}}
  }));
  const unique=new Set();
  const articles=balancedPublish(checked.filter(x=>x.state==='screened'&&!unique.has(x.article.url)&&unique.add(x.article.url)).map(x=>x.article));
