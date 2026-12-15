@@ -29,3 +29,26 @@ assert.equal(assess(good,'https://www.example.com/sports/a'),'not-news');
 assert.equal(assess(good.replace('"@type":"NewsArticle"','"@type":"NewsArticle","author":[{"name":"AP sports writer"}]'),url),'not-news');
 assert.equal(assess(good.replace('"@type":"NewsArticle"','"@type":"NewsArticle","articleSection":"Politics","keywords":"Congress, Public policy, Sports medicine"'),url),'screened');
 console.log('6 sports-topic screening fixtures passed');
+
+// New open-web sources preserve the original visible-body and gate tests.
+const noFlag=good.replace('"isAccessibleForFree":true','"isAccessibleForFree":null');
+assert.equal(assess(noFlag,'https://techcrunch.com/2026/12/14/example/'),'screened');
+assert.equal(assess(noFlag+'<div>Subscribe to read</div>','https://techcrunch.com/2026/12/14/example/'),'restricted');
+assert.equal(assess(noFlag,'https://arstechnica.com/security/2026/12/example/'),'screened');
+assert.equal(assess(noFlag,'https://arstechnica.com/subscribe/'),'unknown');
+const reg='https://www.theregister.com/systems/2026/12/14/example/1';
+const regTeaser='<div class="toplist-results"><div class="text paywall-position-hidePaywallLabel"><div class="kicker-paywall-container">Updated</div>Other story</div></div>';
+assert.equal(assess(good+regTeaser,reg),'screened');
+assert.equal(assess(good+regTeaser+'<div class="paywall">Subscriber content</div>',reg),'restricted');
+assert.equal(assess(noFlag+regTeaser,reg),'restricted');
+const cnbcUrl='https://www.cnbc.com/2026/12/14/example.html';
+const pageData=(premium,url=cnbcUrl)=>'<script>window.__s_data='+JSON.stringify({page:{data:{brand:'cnbc',type:'cnbcnewsstory',url,premium}}})+';window.other={};</script>';
+assert.equal(assess(noFlag+pageData(false),cnbcUrl),'screened');
+assert.equal(assess(noFlag+pageData(true),cnbcUrl),'restricted');
+assert.equal(assess(noFlag+pageData(false,'https://www.cnbc.com/other.html'),cnbcUrl),'unknown');
+assert.equal(assess(noFlag+pageData(false)+'<div>Subscribe to read</div>',cnbcUrl),'restricted');
+assert.equal(assess(noFlag+pageData(false)+pageData(true),cnbcUrl),'restricted');
+console.log('12 added publisher screening fixtures passed');
+
+assert.equal(assess(noFlag.replace('<article>','<div class="ArticleBody-articleBody">').replace('</article>','</div>')+pageData(false),cnbcUrl),'screened');
+console.log('CNBC visible page-body fixture passed');
