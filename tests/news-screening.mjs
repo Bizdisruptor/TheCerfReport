@@ -52,3 +52,25 @@ console.log('12 added publisher screening fixtures passed');
 
 assert.equal(assess(noFlag.replace('<article>','<div class="ArticleBody-articleBody">').replace('</article>','</div>')+pageData(false),cnbcUrl),'screened');
 console.log('CNBC visible page-body fixture passed');
+
+import {articleSummary} from '../netlify/functions/cerf-news.mjs';
+const headline='Markets react to the news';
+const description='A report from economists explains how the latest market movements reflect changes in inflation expectations.';
+const meta=desc=>'<meta name="description" content="'+desc+'">';
+assert.deepEqual(articleSummary(good+meta(description),url,headline),{kind:'publisher',text:description});
+assert.equal(articleSummary(good+meta(headline),url,headline),undefined);
+assert.equal(articleSummary(good,url,headline,'The post Markets react to the news appeared first on Example.'),undefined);
+assert.equal(articleSummary(good,url,headline),undefined);
+assert.equal(articleSummary(good,url,headline,description).text,description);
+assert.equal(articleSummary(good+meta('Subscribe to read this report about changing economic conditions today.'),url,headline),undefined);
+const huge=Array.from({length:60},(_,i)=>'word'+i).join(' ');
+assert.equal(articleSummary(good+meta(huge),url,headline).text.trim().split(/\s+/).length,25);
+assert.equal(articleSummary(good+'<meta name="description" content="&lt;script&gt;bad()&lt;/script&gt;'+description+'">',url,headline).text,description);
+const pp='https://www.propublica.org/article/test';
+const highlights='<div class="wp-block-propublica-reporting-highlights"><h3>Reporting Highlights</h3><ul><li><strong>Costly Internet:</strong> The story details the public subsidy system.</li><li><strong>Lost Competition:</strong> The rules affect market incentives.</li></ul></div>';
+const preview=articleSummary(good+meta(huge)+highlights,pp,headline);
+assert.deepEqual(preview.topics,['Costly Internet','Lost Competition']);
+assert.ok(preview.text.split(/\s+/).length+preview.topics.join(' ').split(/\s+/).length<=25);
+assert.equal(articleSummary(good+highlights,pp,headline).kind,'highlight-excerpt');
+assert.equal(articleSummary(good,'https://www.propublica.org/article/alaska-schools-internet-gci','Alaska school internet').items.length,3);
+console.log('12 summary extraction, attribution and length fixtures passed');
