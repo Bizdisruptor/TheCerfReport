@@ -5,7 +5,15 @@
   "private": true,
   "dependencies": {
     "@netlify/functions": "^2.0.0",
-    "fast-xml-parser": "5.12.1",
-    "cheerio": "1.0.0"
+    "@netlify/identity": "2.0.1",
+    "cheerio": "1.0.0",
+    "fast-xml-parser": "5.12.1"
+  },
+  "scripts": {
+    "build": "esbuild reader.js --bundle --platform=browser --minify --outfile=reader.bundle.js",
+    "test": "node --test tests/*.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
   }
 }

@@ -63,16 +63,41 @@ footer{background:#0a0908;color:#bfb5a8;padding:32px 24px;text-align:center}
 .footer-link:hover{color:#fff}
 .footer-link.bmc{color:#d9b65a;border:1px solid #8e743c;padding:7px 12px;border-radius:3px}
 .footer-link.bmc:hover{background:#d9b65a;color:#0a0908}
-</style></head><body><header><div class="news-masthead"><div class="news-brand"><h1><a href="/">The Cerf <span>Report</span></a></h1><p>News Without Barriers</p></div><a class="original-articles" href="/">Cerf Report Articles <span aria-hidden="true">→</span></a></div></header><nav id="nav" aria-label="News categories"></nav><main class="wrap"><div class="tools"><input id="search" type="search" placeholder="Search headlines or publishers" aria-label="Search headlines"><button id="refresh">Refresh</button><button id="preferences-toggle" type="button" aria-expanded="false" aria-controls="preferences">My topics</button></div><section id="preferences" hidden aria-label="News preferences"><fieldset><legend>Choose your news topics</legend><div class="topic-options" id="topic-options"></div></fieldset><div class="preference-actions"><button type="button" id="preferences-save">Save topics</button><button type="button" id="preferences-reset">Restore defaults</button><p id="preferences-note">Saved on this device. No account required.</p></div></section><p id="status" role="status">Checking publishers…</p><details><summary>Source status and access policy</summary><p>We link to original publisher headlines. We check the news article page for open access and exclude pages with detected subscription barriers or uncertain access. Publishers may change access by location, account, or reading history.</p><ul id="health"></ul></details><div id="lead" hidden></div><div id="sections"></div><noscript>Enable JavaScript to load checked news headlines.</noscript></main><section class="about-strip" aria-label="About The Cerf Report">
+#reader{border-top:1px solid #d4c9b8;margin-top:14px;padding-top:12px}
+#reader input{width:100%;max-width:300px;display:block;margin:5px 0 10px;padding:9px;font:16px system-ui;border:1px solid #b8ad9d;border-radius:4px}
+#reader [hidden]{display:none}
+#reader p{line-height:1.5;margin:6px 0 10px;overflow-wrap:anywhere}
+</style></head><body><header><div class="news-masthead"><div class="news-brand"><h1><a href="/">The Cerf <span>Report</span></a></h1><p>News Without Barriers</p></div><a class="original-articles" href="/">Cerf Report Articles <span aria-hidden="true">→</span></a></div></header><nav id="nav" aria-label="News categories"></nav><main class="wrap"><div class="tools"><input id="search" type="search" placeholder="Search headlines or publishers" aria-label="Search headlines"><button id="refresh">Refresh</button><button id="preferences-toggle" type="button" aria-expanded="false" aria-controls="preferences">My topics</button></div><section id="preferences" hidden aria-label="News preferences"><fieldset><legend>Choose your news topics</legend><div class="topic-options" id="topic-options"></div></fieldset><div class="preference-actions"><button type="button" id="preferences-save">Save topics</button><button type="button" id="preferences-reset">Restore defaults</button><p id="preferences-note">Saved on this device. No account required.</p></div>
+<div id="reader" hidden>
+  <div id="guest">
+    <strong>Save your topics across devices</strong>
+    <p>A free account is optional. Netlify Identity stores your email and saved topics. Guest choices stay in this browser. Signing up won’t subscribe you to a newsletter.</p>
+    <form id="account-form" method="post">
+      <label id="email-label">Email<input id="reader-email" type="email" autocomplete="email" required></label>
+      <label>Password<input id="reader-password" type="password" autocomplete="current-password" required></label>
+      <div class="preference-actions">
+        <button id="login">Sign in</button>
+        <button id="signup">Create free account</button>
+        <button id="forgot" type="button">Forgot password?</button>
+        <button id="recover" hidden>Set new password</button>
+      </div>
+    </form>
+  </div>
+  <div id="member" hidden>
+    <p id="reader-name"></p>
+    <button id="logout" type="button">Sign out</button>
+  </div>
+  <p id="account-message" role="status"></p>
+</div>
+</section><p id="status"  role="status">Checking publishers…</p><details><summary>Source status and access policy</summary><p>We link to original publisher headlines. We check the news article page for open access and exclude pages with detected subscription barriers or uncertain access. Publishers may change access by location, account, or reading history.</p><ul id="health"></ul></details><div id="lead" hidden></div><div id="sections"></div><noscript>Enable JavaScript to load checked news headlines.</noscript></main><section class="about-strip" aria-label="About The Cerf Report">
   <div class="about-strip-inner">
     <div>
-      <!-- UPDATED: About title is now declarative, not interrogative. Leads with positioning. -->
-      <h2 class="about-title">Most commentary tells you what's <em>inevitable</em>.</h2>
-      <!-- UPDATED: About body replaced with the branding guide positioning. Leads with what the publication does differently, not a list of topics. -->
+      <h2 class="about-title">Less noise. More signal.</h2>
       <div class="about-body">
-        <p>The Cerf Report treats the world as a series of choices — made by specific people, for specific reasons, and always open to being made differently.</p>
-        <p>I've spent more than thirty years bringing products and companies to market across the U.S., Europe, and Asia. The first question I learned to ask wasn't "can we do it?" — it was "should we do it?" The Cerf Report applies that same discipline to the systems running the world: economic policy, geopolitical strategy, technology infrastructure, and constitutional governance.</p>
-        <p>Not "here's what's happening to you." Here's what is actually being chosen, by whom, for what reasons, and what the real alternatives are.</p>
+        <p>Direct links to original reporting, screened for paywalls and mandatory registration.</p>
+        <p>In a world overwhelmed by information, more headlines don't necessarily make us better informed.</p>
+        <p>The Cerf Report brings together consequential journalism from diverse sources, prioritizing significance over sensationalism and substance over clicks.</p>
+        <p>Our purpose is simple: help you discover what matters without getting lost in the noise.</p>
       </div>
       <p class="about-signature">There are always choices.</p>
       <div class="about-byline">— David Cerf, Founder &amp; Editor</div>
@@ -103,11 +128,25 @@ let topics=storedTopics(),keys=Object.hasOwn(cats,selected)?[selected]:topics;
 function node(tag,text){const n=document.createElement(tag);if(text)n.textContent=text;return n}
 function nav(){ $('nav').replaceChildren();for(const [k,v] of [['','All news'],...Object.entries(cats).filter(([k])=>topics.includes(k)||k===selected)]){const a=node('a',v);a.href='/news/'+(k?k+'/':'');if(k===(Object.hasOwn(cats,selected)?selected:'')){a.className='active';a.setAttribute('aria-current','page')} $('nav').append(a)} }
 function topicControls(){ $('topic-options').replaceChildren();for(const [k,v] of Object.entries(cats)){const label=node('label'),input=node('input');input.type='checkbox';input.value=k;input.checked=topics.includes(k);label.append(input,document.createTextNode(v));$('topic-options').append(label)}}
-function saveTopics(next){topics=Object.keys(cats).filter(k=>next.includes(k));try{localStorage.setItem(PREF,JSON.stringify(topics));$('preferences-note').textContent='Saved on this device. No account required.'}catch{$('preferences-note').textContent='Saved for this visit only; browser storage is unavailable.'}
- keys=Object.hasOwn(cats,selected)?[selected]:topics;nav();topicControls();render();load();}
+let readerSession=null;
+function applyTopics(next){
+ topics=Object.keys(cats).filter(k=>next.includes(k));
+ keys=Object.hasOwn(cats,selected)?[selected]:topics;nav();topicControls();render();load();
+}
+async function saveTopics(next){
+ if(readerSession){
+   try{await readerSession.save(next)}
+   catch{$('preferences-note').textContent='Topics were not saved. Please retry or sign in again.';return false}
+   $('preferences-note').textContent='Saved to your account.';
+ }else{
+ const topics=next;
+ try{localStorage.setItem(PREF,JSON.stringify(topics));$('preferences-note').textContent='Saved on this device. No account required.'}catch{$('preferences-note').textContent='Saved for this visit only; browser storage is unavailable.'}
+ }
+ applyTopics(next);return true;
+}
 $('preferences-toggle').onclick=()=>{const open=$('preferences').hidden;$('preferences').hidden=!open;$('preferences-toggle').setAttribute('aria-expanded',String(open));if(open)topicControls()};
-$('preferences-save').onclick=()=>{const next=[...$('topic-options').querySelectorAll('input:checked')].map(el=>el.value);saveTopics(next);if(Object.hasOwn(cats,selected)&&!next.includes(selected)){location.href='/news/';return}$('preferences').hidden=true;$('preferences-toggle').setAttribute('aria-expanded','false')};
-$('preferences-reset').onclick=()=>{saveTopics(defaults);if(Object.hasOwn(cats,selected)&&!defaults.includes(selected))location.href='/news/'};
+$('preferences-save').onclick=async()=>{const next=[...$('topic-options').querySelectorAll('input:checked')].map(el=>el.value);if(!await saveTopics(next))return;if(Object.hasOwn(cats,selected)&&!next.includes(selected)){location.href='/news/';return}$('preferences').hidden=true;$('preferences-toggle').setAttribute('aria-expanded','false')};
+$('preferences-reset').onclick=async()=>{if(!await saveTopics(defaults))return;if(Object.hasOwn(cats,selected)&&!defaults.includes(selected))location.href='/news/'};
 nav();topicControls();
 function valid(a){try{return new URL(a.url).protocol==='https:'&&typeof a.title==='string'&&Number.isFinite(a.date)}catch{return false}}
 // Keep the reader's expanded summaries open through feed refreshes.
@@ -152,5 +191,5 @@ async function load(){
  $('status').textContent=count+' screened headlines'+(checks.length?' · Oldest category check '+new Date(Math.min(...checks)).toLocaleTimeString():'')+(failed?' · '+failed+' unavailable categories':'');$('refresh').disabled=false}
 }
 $('search').oninput=render;$('refresh').onclick=load;render();load();setInterval(()=>{if(!document.hidden)load()},900000);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!$('refresh').disabled)load()});
-</script></body></html>
+</script><script src="/reader.bundle.js" defer></script></body></html>
 

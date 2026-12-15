@@ -1,6 +1,9 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+  <script>
+    if (/^#(confirmation|recovery)_token=/.test(location.hash)) location.replace('/news/' + location.hash);
+  </script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>The Cerf Report | Independent analysis of the systems running the world</title>
@@ -606,13 +609,13 @@
 <section class="about-strip" aria-label="About The Cerf Report">
   <div class="about-strip-inner">
     <div>
-      <!-- UPDATED: About title is now declarative, not interrogative. Leads with positioning. -->
-      <h2 class="about-title">Most commentary tells you what's <em>inevitable</em>.</h2>
-      <!-- UPDATED: About body replaced with the branding guide positioning. Leads with what the publication does differently, not a list of topics. -->
+      <h2 class="about-title">Why? And who benefits?</h2>
       <div class="about-body">
-        <p>The Cerf Report treats the world as a series of choices — made by specific people, for specific reasons, and always open to being made differently.</p>
-        <p>I've spent more than thirty years bringing products and companies to market across the U.S., Europe, and Asia. The first question I learned to ask wasn't "can we do it?" — it was "should we do it?" The Cerf Report applies that same discipline to the systems running the world: economic policy, geopolitical strategy, technology infrastructure, and constitutional governance.</p>
-        <p>Not "here's what's happening to you." Here's what is actually being chosen, by whom, for what reasons, and what the real alternatives are.</p>
+        <p>The headlines tell us what happened. The more revealing questions are why it happened, who benefits and what alternatives exist.</p>
+        <p>What is presented as inevitable is often the result of choices.</p>
+        <p>After more than thirty years building businesses and bringing products to market across the U.S., Europe and Asia, I've learned to look beyond the prevailing narrative and examine the incentives driving decisions.</p>
+        <p>The Cerf Report applies that same discipline to the systems running the world: economic policy, geopolitical strategy, technology infrastructure and constitutional governance.</p>
+        <p>Independent analysis that connects the dots, challenges assumptions and explores the choices rarely discussed in the headlines.</p>
       </div>
       <p class="about-signature">There are always choices.</p>
       <div class="about-byline">— David Cerf, Founder &amp; Editor</div>

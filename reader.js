@@ -1,0 +1,110 @@
+import {getUser, login, signup, logout, handleAuthCallback, updateUser,
+        requestPasswordRecovery, refreshSession} from '@netlify/identity';
+
+// The existing news script owns the guest preferences and category rendering.
+const el = id => document.getElementById(id);
+const message = text => { el('account-message').textContent = text; };
+const password = el('reader-password');
+const email = el('reader-email');
+const form = el('account-form');
+const panel = el('preferences');
+const callback = /^#(confirmation|recovery)_token=[^&]+$/.test(location.hash);
+
+async function profile(user) {
+  const read = () => fetch('/.netlify/functions/reader', {cache:'no-store'});
+  let result = await read();
+  if (result.status === 401 && await refreshSession()) result = await read();
+  if (!result.ok) throw Error();
+  const data = await result.json();
+  if (data.id !== user.id) throw Error();
+  return data;
+}
+
+async function connect(user) {
+  form.reset();
+  el('guest').hidden = true;
+  el('member').hidden = false;
+  el('reader-name').textContent = 'Signed in as ' + user.email;
+  readerSession = {save: async () => {throw Error();}};
+  el('preferences-note').textContent = 'Loading saved topics…';
+  const data = await profile(user);
+  readerSession = {
+    async save(next) {
+      if ((await getUser())?.id !== user.id) throw Error();
+      await updateUser({data:{cerf_topics:next}});
+    }
+  };
+  applyTopics(data.topics ?? storedTopics());
+  el('preferences-note').textContent = data.topics === null
+    ? 'Choose Save topics to sync these choices across devices.'
+    : 'Your topics sync across devices when you save.';
+}
+
+async function run(action, failure) {
+  panel.inert = true;
+  message('');
+  try { await action(); }
+  catch { message(failure); }
+  finally { panel.inert = false; }
+}
+
+form.onsubmit = event => {
+  event.preventDefault();
+  const mode = event.submitter?.id;
+  run(async () => {
+    if (mode === 'signup' || mode === 'recover') {
+      if (password.value.length < 10) return message('Choose a password with at least 10 characters.');
+      if (mode === 'recover') {
+        await updateUser({password:password.value});
+        location.reload();
+        return;
+      }
+      const chosen = [...el('topic-options').querySelectorAll('input:checked')].map(input => input.value);
+      await signup(email.value.trim(), password.value, {cerf_topics:chosen});
+      password.value = '';
+      message('Check your email for a confirmation link. If you already have an account, sign in.');
+      return;
+    }
+    await connect(await login(email.value.trim(), password.value));
+  }, 'Could not complete that request. Check your email and password or try again.');
+};
+el('forgot').onclick = () => {
+  if (!email.reportValidity()) return;
+  run(async () => {
+    await requestPasswordRecovery(email.value.trim());
+    message('If your account exists, check your inbox for a reset link.');
+  }, 'Could not request a reset. Please try again later.');
+};
+el('logout').onclick = () => run(async () => {
+  await logout();
+  readerSession = null;
+  applyTopics(storedTopics());
+  el('guest').hidden = false;
+  el('member').hidden = true;
+  el('reader-name').textContent = '';
+  el('preferences-note').textContent = 'Guest choices stay on this device.';
+}, 'Sign out failed. Please try again.');
+
+el('reader').hidden = false;
+if (callback && panel.hidden) el('preferences-toggle').click();
+run(async () => {
+  if (callback) {
+    let result;
+    try { result = await handleAuthCallback(); }
+    finally { history.replaceState(null, '', location.pathname); }
+    if (result.type === 'recovery') {
+      el('email-label').hidden = email.disabled = true;
+      for (const id of ['login','signup','forgot']) el(id).hidden = el(id).disabled = true;
+      el('recover').hidden = false;
+      password.autocomplete = 'new-password';
+      message('Choose a new password with at least 10 characters.');
+      return;
+    }
+    await connect(result.user);
+    message('Email confirmed. You’re signed in.');
+    return;
+  }
+  const user = await getUser();
+  if (user) await connect(user);
+}, callback ? 'Unable to finish verification. Try signing in or request a new link.'
+            : 'Account sync unavailable. Reload to try again.');
