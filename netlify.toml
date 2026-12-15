@@ -3,6 +3,24 @@
   edge_functions = "netlify/edge-functions"
 
 [[redirects]]
+  from = "/news/api"
+  to = "/.netlify/functions/cerf-news"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/news"
+  to = "/news/"
+  status = 301
+  force = false
+
+[[redirects]]
+  from = "/news/*"
+  to = "/news/index.html"
+  status = 200
+  force = false
+
+[[redirects]]
   from = "/about"
   to = "/about/"
   status = 301
