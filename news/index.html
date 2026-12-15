@@ -85,6 +85,8 @@ header #login-open{background:transparent;color:#fff;border-color:#867b69}
  header #account-actions,header .original-articles{position:static;justify-content:center}
  header #account-actions{margin:0 auto 12px}
 }
+#switch-account{background:transparent;border:0;padding:9px 0;color:#172e43;text-decoration:underline}
+#account-message:not(:empty){font-weight:600;padding:10px;border-left:3px solid #c8391a;background:#fff}
 </style></head><body><header><div class="news-masthead"><div id="account-actions"><button type="button" id="register-open">Register for free</button><button type="button" id="login-open">Sign in</button></div><div class="news-brand"><h1><a href="/">The Cerf <span>Report</span></a></h1><p>News Without Barriers</p></div><a class="original-articles" href="/">Exclusive Articles &amp; Analysis <span aria-hidden="true">→</span></a></div></header><nav id="nav" aria-label="News categories"></nav><main class="wrap"><div class="tools"><input id="search" type="search" placeholder="Search headlines or publishers" aria-label="Search headlines"><button id="refresh">Refresh</button><button id="preferences-toggle" type="button" aria-expanded="false" aria-controls="preferences">My topics<span id="sources-label" hidden> · My sources</span> · Language <span id="current-language">(English only)</span></button>
 
 </div><section id="preferences" hidden aria-label="News preferences">
@@ -98,18 +100,19 @@ header #login-open{background:transparent;color:#fff;border-color:#867b69}
 <div class="preference-actions"><button type="button" id="preferences-save" disabled aria-describedby="preferences-note">Save preferences</button><button type="button" id="preferences-reset" disabled>Restore defaults</button><p id="preferences-note">Register for free or sign in to save your preferences.</p></div>
 <div id="reader" hidden>
   <div id="guest">
-    <strong>Register for curated news</strong>
-    <p>Choose your topics and language above. After you confirm your email, you can also turn individual sources on or off. Netlify Identity saves your email and preferences across devices. Signing up won’t subscribe you to a newsletter.</p>
+    <strong>Join The Cerf Report for free</strong>
+    <p id="account-intro">Choose your topics and language above. Confirm your email to save your feed and choose individual sources. Registration is free and does not subscribe you to a newsletter.</p>
     <form id="account-form" method="post">
       <label id="email-label">Email<input id="reader-email" type="email" autocomplete="email" required></label>
       <label>Password<input id="reader-password" type="password" autocomplete="current-password" required></label>
       <div class="preference-actions">
         <button id="login">Sign in</button>
-        <button id="signup">Register free</button>
+        <button id="signup">Register for free</button>
         <button id="forgot" type="button">Forgot password?</button>
         <button id="recover" hidden>Set new password</button>
       </div>
     </form>
+    <button type="button" id="switch-account" hidden>Already registered? Sign in</button>
   </div>
   <div id="member" hidden>
     <p id="reader-name"></p>

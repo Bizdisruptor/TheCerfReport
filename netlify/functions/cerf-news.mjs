@@ -389,12 +389,70 @@ function publication(name){
  return /^(NPR|PBS|CNBC|ProPublica)\b/.exec(name)?.[1] ||
    ({'ABC Sports':'ABC News','CBS Sports':'CBS News'})[name] || name;
 }
+feeds.finance.push(["CNBC Top News","https://www.cnbc.com/id/100003114/device/rss/rss.html",["cnbc.com"]]);
+feeds.political.push(
+ ["Roll Call", "https://rollcall.com/feed/", ["rollcall.com"]]
+);
+feeds.world.push(
+ ["The Guardian", "https://www.theguardian.com/world/rss", ["theguardian.com"]],
+ ["Deutsche Welle", "https://rss.dw.com/xml/rss-en-world", ["dw.com"]],
+ ["CBC News", "https://www.cbc.ca/webfeed/rss/rss-world", ["cbc.ca"]],
+ ["ABC Australia", "https://www.abc.net.au/news/feed/45910/rss.xml", ["abc.net.au"]],
+ ["Euronews", "https://www.euronews.com/rss", ["euronews.com"]],
+ ["RTÉ News", "https://www.rte.ie/feeds/rss/?index=/news/", ["rte.ie"]]
+);
+feeds.business.push(
+ ["Supply Chain Dive", "https://www.supplychaindive.com/feeds/news/", ["supplychaindive.com"]],
+ ["Retail Dive", "https://www.retaildive.com/feeds/news/", ["retaildive.com"]],
+ ["Banking Dive", "https://www.bankingdive.com/feeds/news/", ["bankingdive.com"]]
+);
+feeds.technology.push(
+ ["BleepingComputer", "https://www.bleepingcomputer.com/feed/", ["bleepingcomputer.com"]],
+ ["Engadget", "https://www.engadget.com/rss.xml", ["engadget.com"]],
+ ["9to5Mac", "https://9to5mac.com/feed/", ["9to5mac.com"]]
+);
+feeds.science.push(
+ ["Quanta Magazine", "https://www.quantamagazine.org/feed/", ["quantamagazine.org"]],
+ ["Smithsonian Magazine", "https://www.smithsonianmag.com/rss/science-nature/", ["smithsonianmag.com"]],
+ ["Mongabay", "https://news.mongabay.com/feed/", ["news.mongabay.com"]]
+);
+feeds.health.push(
+ ["NPR Health", "https://feeds.npr.org/1128/rss.xml", ["npr.org"]],
+ ["KFF Health News", "https://kffhealthnews.org/feed/", ["kffhealthnews.org"]]
+);
+feeds.snowboarding.push(
+ ["Snowboard Canada", "https://www.snowboardcanada.com/feed/", ["snowboardcanada.com"]]
+);
+feeds.farming.push(
+ ["AGDAILY", "https://www.agdaily.com/feed/", ["agdaily.com"]],
+ ["Farm Progress", "https://www.farmprogress.com/rss.xml", ["farmprogress.com"]]
+);
 const catalog=[...new Set(Object.values(feeds).flat().map(([name])=>publication(name)))].sort();
 const sportCategories=new Set(["sports","mountain_biking","snowboarding"]);
 const parser = new XMLParser({ignoreAttributes:false,processEntities:false,parseTagValue:false,removeNSPrefix:true});
 const cache = new Map();
 const OPEN = new Set(['npr.org','pbs.org','propublica.org','aljazeera.com','france24.com','icij.org','calmatters.org','restofworld.org','kffhealthnews.org','semiengineering.com']);
 // Open-article routes verified against anonymous article requests and ordinary reader access.
+// Only specific editorial paths with a matching canonical article are
+// eligible without a publisher-provided free flag. Gates always take priority.
+const editorialPaths=new Map([
+ ['www.cbc.ca',/^\/news\/[\w-]+\/[^/]+-\d+\.\d+$/],
+ ['www.rte.ie',/^\/news\/(?:[\w-]+\/)?20\d\d\/\d{4}\//],
+ ...['supplychaindive','retaildive','bankingdive'].map(d=>['www.'+d+'.com',/^\/news\/[\w-]+\/\d+\/$/]),
+ ['9to5mac.com',/^\/20\d\d\/\d\d\/\d\d\/[\w-]+\/$/],
+ ['www.smithsonianmag.com',/^\/science-nature\/[\w-]+-\d+\/$/],
+ ['news.mongabay.com',/^\/(?:short-article\/)?20\d\d\/\d\d\/[\w-]+\/$/],
+ ['snowboardcanada.com',/^\/[\w-]+\/$/],
+ ['www.quantamagazine.org',/^\/[\w-]+-20\d{6}\/$/],
+ ['www.agdaily.com',/^\/(?:news|crops|livestock|technology|weather|markets)\/[\w-]+\/$/]
+]);
+function editorialPage($,u){
+ if(!editorialPaths.get(u.hostname)?.test(u.pathname))return false;
+ const canonical=$('link[rel="canonical"]').attr('href');
+ return canonical===u.origin+u.pathname && $('meta[property="og:type"]').attr('content')==='article' &&
+   !!$('main h1,article h1').first().text().trim() && !badLabel.test($('meta[property="article:section"]').attr('content')||'') &&
+   !$('.sponsored-header').text().trim();
+}
 function approvedOpenRoute(u){
  const h=u.hostname,p=u.pathname;
  return (h==='news.harvard.edu'&&/^\/gazette\/story\/20\d{2}\/\d{2}\//.test(p)) ||
@@ -509,12 +567,20 @@ export function assess(html,url,status=200,category='political',evidence) {
  const news=records.filter(o=>types(o).some(t=>articleTypes.test(t)));
  const cnbc=cnbcAccess($,url);if(cnbc==='restricted')return 'restricted';
  if(records.some(o=>types(o).some(t=>blockedTypes.test(t))))return 'not-news';
- const restricted=o=>o.isAccessibleForFree===false||o.isAccessibleForFree==='false'||o.requiresSubscription===true||o.requiresSubscription==='true';
+ const flag=(v,expected)=>String(v).toLowerCase().replace(/^https?:\/\/schema\.org\//,'')===expected;
+ const restricted=o=>flag(o.isAccessibleForFree,'false')||flag(o.requiresSubscription,'true');
+ const tier=$('meta[property="article:content_tier"]').attr('content');
+ if(tier && /^(premium|paid|metered|locked|subscription|registration)/i.test(tier))return 'restricted';
  if(records.some(restricted)||news.some(o=>[o.hasPart].flat().filter(Boolean).some(restricted)))return 'restricted';
  if(news.some(o=>badLabel.test(String(o.articleSection||'')))||(!sportCategories.has(category)&&sportsArticle($,news,url)))return 'not-news';
  if(/(?:^|\/)(?:opinion|editorial|reviews?|shopping|deals|sponsored|advertorial|press-releases?|video|podcasts?|insider)(?:\/|$)/i.test(new URL(url).pathname))return 'not-news';
  const plos=hostname==='journals.plos.org';
- if(plos ? !openResearch($,url) : !news.length)return 'unknown';
+ const editorial=editorialPage($,new URL(url));
+ // These two newsrooms publish Open Graph metadata instead of article JSON-LD.
+ const ogReport=editorial&&['www.quantamagazine.org','www.agdaily.com'].includes(hostname)&&
+   Number.isFinite(Date.parse($('meta[property="article:published_time"]').attr('content'))) &&
+   $('meta[property="og:url"]').attr('content')===url;
+ if(plos ? !openResearch($,url) : !news.length&&!ogReport)return 'unknown';
  if(domainMatch(hostname,'hbr.org')&&/"paywallEligible"\s*:\s*true/.test(html))return 'restricted';
  if(domainMatch(hostname,'cnbc.com')&&/(?:^|\/)(?:pro|investingclub|select|make-it)(?:\/|$)/i.test(new URL(url).pathname))return 'not-news';
  $('script,style,noscript,template,iframe,nav,footer,aside,header,[hidden],[aria-hidden="true"]').remove();
@@ -531,10 +597,11 @@ export function assess(html,url,status=200,category='political',evidence) {
  if(plos)containers.children(':not(.section)').remove();
  const long=containers.toArray().map(c=>$(c).find('p').map((_,p)=>$(p).text().trim()).get().filter(t=>t.split(/\s+/).length>=12).join(' ')).sort((a,b)=>b.length-a.length)[0]||'';
  if(long.split(/\s+/).length<110)return 'unknown';
- const explicit=cnbc==='free'||news.some(o=>o.isAccessibleForFree===true||o.isAccessibleForFree==='true');
+ const explicit=cnbc==='free'||news.some(o=>flag(o.isAccessibleForFree,'true'))||
+   (hostname==='www.bleepingcomputer.com'&&tier==='free'&&new URL(url).pathname.startsWith('/news/'));
  // For approved open-web newsrooms, substantial visible reporting is affirmative evidence;
  // mixed-access publishers must also explicitly mark the article free.
- if(!plos&&!explicit&&!approvedOpenRoute(new URL(url)))return 'unknown';
+ if(!plos&&!explicit&&!editorial&&!approvedOpenRoute(new URL(url)))return 'unknown';
  if(evidence)evidence.language=destinationLanguage($,news,long);
  return 'screened';
 }
@@ -635,6 +702,7 @@ async function sourceFeed([source,url,domains],category){
     const u=new URL(href,source==='Harvard Business Review'?'https://hbr.org':undefined);
     const date=Date.parse(item.pubDate??item.published??item.updated??item.date);
     const labels=[item.category].flat().filter(Boolean).map(x=>typeof x==='object'?x['@_term']??x['#text']:x).join(' ');
+    if(/(?:^|\/)(?:pro|premium|sponsored-content|partner-content|press-releases?|opinion|deals|reviews?)(?:\/|$)/i.test(u.pathname))return [];
     if(!title||!allowed(u,domains)||!Number.isFinite(date)||date>Date.now()+3600000||Date.now()-date>7*86400000||badLabel.test(u.pathname+' '+labels)||(!sportCategories.has(category)&&sportsTags(item.category))||/\b(sponsored|advertorial|gear deals|press release)\b/i.test(title))return [];
     return [{title,url:normalize(u),source,date,category,domains,feedDescription:clean(item.description??item.summary??'').slice(0,2400)}];
    }catch{return []}
@@ -660,7 +728,9 @@ export function balancedCandidates(results,max=24){
  // Bound destination requests in feed order. Titles and editorial scores
  // cannot suppress another candidate until its language is known.
  const buckets=new Map();
- for(const a of results.flatMap(r=>r.items)){
+ // Rotate desks within a publisher so its first feed cannot take every slot.
+ const rows=results.flatMap(r=>r.items.map((item,index)=>({item,index})));
+ for(const {item:a} of rows.sort((a,b)=>a.index-b.index)){
   const pub=publisher(a);
   if(!buckets.has(pub))buckets.set(pub,[]);
   buckets.get(pub).push(a);

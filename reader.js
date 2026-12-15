@@ -54,7 +54,7 @@ async function run(action, failure) {
 
 form.onsubmit = event => {
   event.preventDefault();
-  const mode = event.submitter?.id || (el('login').hidden?'signup':'login');
+  const mode = !el('recover').hidden ? 'recover' : el('login').hidden ? 'signup' : event.submitter?.id || 'login';
   run(async () => {
     if (mode === 'signup' || mode === 'recover') {
       if (password.value.length < 10) return message('Choose a password with at least 10 characters.');
@@ -66,13 +66,13 @@ form.onsubmit = event => {
       const chosen = [...el('topic-options').querySelectorAll('input:checked')].map(input => input.value);
       await signup(email.value.trim(), password.value, {cerf_topics:chosen,cerf_language:el('language').value});
       password.value = '';
-      message('Check your email for a confirmation link. If you already have an account, sign in.');
+      message('Check '+email.value.trim()+' for “Verify your email for thecerfreport.com” from no-reply@netlify.com. Open the link to activate your feed. If you don’t see it, check Spam. Already confirmed? Sign in.');
       return;
     }
     await connect(await login(email.value.trim(), password.value));
     el('source-settings').open = true;
     el('source-settings').scrollIntoView({block:'nearest'});
-  }, 'Could not complete that request. Check your email and password or try again.');
+  }, mode==='login' ? 'Unable to sign in. Check your email and password. If you just registered, open the confirmation email first. You can also use Forgot password?' : 'Could not complete that request. Check your details and try again.');
 };
 el('forgot').onclick = () => {
   if (!email.reportValidity()) return;
@@ -98,7 +98,14 @@ function showAccount(register){
   el('signup').hidden=!register;
   el('login').hidden=el('forgot').hidden=register;
   password.autocomplete=register?'new-password':'current-password';
-  el('guest').querySelector('strong').textContent=register?'Register for curated news':'Sign in to your news feed';
+  message('');
+  el('guest').querySelector('strong').textContent=register?'Join The Cerf Report for free':'Welcome back to The Cerf Report';
+  el('account-intro').textContent=register
+    ? 'Choose your topics and language above. Use at least 10 characters for your password. Confirm your email to save your feed and choose individual sources.'
+    : 'Sign in to see your saved topics and sources. New here? Confirm your email first. Look for “Verify your email for thecerfreport.com” from no-reply@netlify.com, including in Spam.';
+  el('switch-account').hidden=false;
+  el('switch-account').textContent=register?'Already registered? Sign in':'New reader? Register for free';
+  el('switch-account').onclick=()=>showAccount(!register);
   email.focus();
 }
 el('register-open').onclick=()=>showAccount(true);
@@ -111,6 +118,9 @@ run(async () => {
     try { result = await handleAuthCallback(); }
     finally { history.replaceState(null, '', location.pathname); }
     if (result.type === 'recovery') {
+      el('account-actions').hidden=el('switch-account').hidden=true;
+      el('guest').querySelector('strong').textContent='Reset your password';
+      el('account-intro').textContent='Choose at least 10 characters.';
       el('email-label').hidden = email.disabled = true;
       for (const id of ['login','signup','forgot']) el(id).hidden = el(id).disabled = true;
       el('recover').hidden = false;
