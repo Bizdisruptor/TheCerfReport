@@ -4,6 +4,8 @@
   "description": "The Cerf Report — thecerfreport.com",
   "private": true,
   "dependencies": {
-    "@netlify/functions": "^2.0.0"
+    "@netlify/functions": "^2.0.0",
+    "fast-xml-parser": "5.12.1",
+    "cheerio": "1.0.0"
   }
 }

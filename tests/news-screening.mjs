@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';import {assess,handler} from '../netlify/functions/cerf-news.mjs';
+const url='https://www.example.com/a',npr='https://www.npr.org/a';
+const good='<script type="application/ld+json">'+JSON.stringify({'@type':'NewsArticle',isAccessibleForFree:true})+'</script><article><p>'+'word '.repeat(180)+'</p></article>';
+assert.equal(assess(good,url),'screened');
+assert.equal(assess(good.replace('true','false'),url),'restricted');
+assert.equal(assess(good.replace('true','null'),url),'unknown');
+assert.equal(assess(good.replace('true','null'),npr),'screened');
+assert.equal(assess(good+'<div class="paywall">Subscribe to read</div>',url),'restricted');
+assert.equal(assess(good,url,403),'unavailable');
+assert.equal(assess(good.replace('word '.repeat(180),'short'),url),'unknown');
+assert.equal(assess(good.replace('NewsArticle','OpinionNewsArticle'),url),'not-news');
+assert.equal((await handler({queryStringParameters:{category:'invalid'}})).statusCode,400);
+console.log('9 screening/API fixtures passed');
