@@ -657,7 +657,8 @@
   // Load articles dynamically from data/articles.json — no hardcoding needed
   async function init() {
     try {
-      const res = await fetch('/data/articles.json');
+      // Revalidate the article index so corrections are not hidden by the browser cache.
+      const res = await fetch('/data/articles.json?rev=20261212-title', { cache: 'no-cache' });
       ALL_ARTICLES = await res.json();
     } catch(e) {
       console.error('Failed to load articles.json', e);
