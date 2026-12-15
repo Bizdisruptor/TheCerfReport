@@ -70,20 +70,33 @@ footer{background:#0a0908;color:#bfb5a8;padding:32px 24px;text-align:center}
 #status.loading{font:600 clamp(18px,3vw,24px) Georgia,serif;color:#172e43;padding:18px 0}
 #language{font:inherit;padding:7px;background:white;border:1px solid #b8ad9c;border-radius:4px}
 .language-field{display:flex;align-items:center;gap:10px;margin-bottom:14px;font-weight:700}
-</style></head><body><header><div class="news-masthead"><div class="news-brand"><h1><a href="/">The Cerf <span>Report</span></a></h1><p>News Without Barriers</p></div><a class="original-articles" href="/">Exclusive Articles &amp; Analysis <span aria-hidden="true">→</span></a></div></header><nav id="nav" aria-label="News categories"></nav><main class="wrap"><div class="tools"><input id="search" type="search" placeholder="Search headlines or publishers" aria-label="Search headlines"><button id="refresh">Refresh</button><button id="preferences-toggle" type="button" aria-expanded="false" aria-controls="preferences">My topics · Language <span id="current-language">(English only)</span></button></div><section id="preferences" hidden aria-label="News preferences">
+#account-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#account-actions[hidden],#preferences [hidden]{display:none}
+#register-open,#signup{background:#172e43;color:white;border-color:#172e43}
+#source-options{margin:12px 0;grid-template-columns:repeat(auto-fit,minmax(190px,1fr))}
+#source-settings{margin:15px 0;padding:12px 0;border-block:1px solid #d4c9b8}
+#source-settings summary{cursor:pointer;font-weight:700}
+</style></head><body><header><div class="news-masthead"><div class="news-brand"><h1><a href="/">The Cerf <span>Report</span></a></h1><p>News Without Barriers</p></div><a class="original-articles" href="/">Exclusive Articles &amp; Analysis <span aria-hidden="true">→</span></a></div></header><nav id="nav" aria-label="News categories"></nav><main class="wrap"><div class="tools"><input id="search" type="search" placeholder="Search headlines or publishers" aria-label="Search headlines"><button id="refresh">Refresh</button><button id="preferences-toggle" type="button" aria-expanded="false" aria-controls="preferences">My topics<span id="sources-label" hidden> · My sources</span> · Language <span id="current-language">(English only)</span></button>
+<div id="account-actions"><button type="button" id="register-open">Register for curated news</button><button type="button" id="login-open">Sign in</button></div>
+</div><section id="preferences" hidden aria-label="News preferences">
 <label class="language-field">Article language
 <select id="language"><option value="en">English only</option><option value="es">Español</option><option value="fr">Français</option></select></label>
-<fieldset><legend>Choose your news topics</legend><div class="topic-options" id="topic-options"></div></fieldset><div class="preference-actions"><button type="button" id="preferences-save">Save preferences</button><button type="button" id="preferences-reset">Restore defaults</button><p id="preferences-note">Saved on this device. No account required.</p></div>
+<fieldset><legend>Choose your news topics</legend><div class="topic-options" id="topic-options"></div></fieldset>
+<details id="source-settings" hidden><summary>My sources</summary>
+<p>Uncheck a publication to hide its stories across all topics. Only articles that pass our screening appear.</p>
+<div id="source-options" class="topic-options"></div>
+<button type="button" id="enable-sources">Turn on all sources</button></details>
+<div class="preference-actions"><button type="button" id="preferences-save">Save preferences</button><button type="button" id="preferences-reset">Restore defaults</button><p id="preferences-note">Saved on this device. No account required.</p></div>
 <div id="reader" hidden>
   <div id="guest">
-    <strong>Save your topics across devices</strong>
-    <p>A free account is optional. Netlify Identity stores your email and saved topics. Guest choices stay in this browser. Signing up won’t subscribe you to a newsletter.</p>
+    <strong>Register for curated news</strong>
+    <p>Choose your topics and language above. After you confirm your email, you can also turn individual sources on or off. Netlify Identity saves your email and preferences across devices. Signing up won’t subscribe you to a newsletter.</p>
     <form id="account-form" method="post">
       <label id="email-label">Email<input id="reader-email" type="email" autocomplete="email" required></label>
       <label>Password<input id="reader-password" type="password" autocomplete="current-password" required></label>
       <div class="preference-actions">
         <button id="login">Sign in</button>
-        <button id="signup">Create free account</button>
+        <button id="signup">Register free</button>
         <button id="forgot" type="button">Forgot password?</button>
         <button id="recover" hidden>Set new password</button>
       </div>
@@ -125,8 +138,8 @@ footer{background:#0a0908;color:#bfb5a8;padding:32px 24px;text-align:center}
     </div>
   </div>
 </footer><script>
-const cats={political:'US Politics',world:'World News',finance:'Markets',business:'Business',technology:'Technology',science:'Science',sports:'Sports',mountain_biking:'Mountain Biking',snowboarding:'Snowboarding',farming:'Farming'};
-const defaults=['political','world','finance','business','technology','science'];
+const cats={political:'US Politics',world:'World News',finance:'Markets',business:'Business',technology:'Technology',science:'Science',health:'Health & Medicine',sports:'Sports',mountain_biking:'Mountain Biking',snowboarding:'Snowboarding',farming:'Farming'};
+const defaults=['political','world','finance','business','technology','science','health'];
 const $=id=>document.getElementById(id);let data={},seq=0;const selected=location.pathname.split('/')[2];
 const PREF='cerf-news-topics-v1';
 function storedTopics(){try{const x=JSON.parse(localStorage.getItem(PREF));if(Array.isArray(x))return Object.keys(cats).filter(k=>x.includes(k))}catch{}return [...defaults]}
@@ -141,29 +154,48 @@ function topicControls(){
  $('language').value=language;
  $('current-language').textContent='('+$('language').selectedOptions[0].textContent+')';
  $('topic-options').replaceChildren();for(const [k,v] of Object.entries(cats)){const label=node('label'),input=node('input');input.type='checkbox';input.value=k;input.checked=topics.includes(k);label.append(input,document.createTextNode(v));$('topic-options').append(label)}}
-let readerSession=null;
-function applyTopics(next,choice){
+let readerSession=null,hiddenSources=[],sourceNames=[];
+function sourceControls(){
+ const box=$('source-options');
+ box.replaceChildren();
+ $('source-settings').hidden=$('sources-label').hidden=!readerSession;
+ for(const name of sourceNames){
+  const label=node('label'),input=node('input');
+  input.type='checkbox';input.value=name;input.checked=!hiddenSources.includes(name);
+  label.append(input,document.createTextNode(name));box.append(label);
+ }
+ if(readerSession&&!sourceNames.length)box.textContent='Sources unavailable. Reload to try again.';
+}
+function chosenExclusions(){
+ if(!readerSession||!sourceNames.length)return hiddenSources;
+ return [...$('source-options').querySelectorAll('input:not(:checked)')].map(el=>el.value);
+}
+$('enable-sources').onclick=()=>{for(const input of $('source-options').querySelectorAll('input'))input.checked=true};
+
+function applyTopics(next,choice,excluded=[]){
+ hiddenSources=readerSession?excluded:[];
+ sourceControls();
  language=safeLanguage(choice);
  data={};openSummaries.clear();
  topics=Object.keys(cats).filter(k=>next.includes(k));
  keys=Object.hasOwn(cats,selected)?[selected]:topics;nav();topicControls();render();load();
 }
-async function saveTopics(next,choice=$('language').value){
+async function saveTopics(next,choice=$('language').value,excluded=chosenExclusions()){
  if(readerSession){
-   try{await readerSession.save(next,choice)}
+   try{await readerSession.save(next,choice,excluded)}
    catch{$('preferences-note').textContent='Preferences were not saved. Please retry or sign in again.';return false}
    $('preferences-note').textContent='Saved to your account.';
  }else{
  const topics=next;
  try{localStorage.setItem(LANGUAGE,choice);localStorage.setItem(PREF,JSON.stringify(topics));$('preferences-note').textContent='Saved on this device. No account required.'}catch{$('preferences-note').textContent='Saved for this visit only; browser storage is unavailable.'}
  }
- applyTopics(next,choice);return true;
+ applyTopics(next,choice,excluded);return true;
 }
-$('preferences-toggle').onclick=()=>{const open=$('preferences').hidden;$('preferences').hidden=!open;$('preferences-toggle').setAttribute('aria-expanded',String(open));if(open)topicControls()};
+$('preferences-toggle').onclick=()=>{const open=$('preferences').hidden;$('preferences').hidden=!open;$('preferences-toggle').setAttribute('aria-expanded',String(open));if(open){topicControls();sourceControls()}};
 $('preferences-save').onclick=async()=>{const next=[...$('topic-options').querySelectorAll('input:checked')].map(el=>el.value);if(!await saveTopics(next))return;if(Object.hasOwn(cats,selected)&&!next.includes(selected)){location.href='/news/';return}$('preferences').hidden=true;$('preferences-toggle').setAttribute('aria-expanded','false')};
-$('preferences-reset').onclick=async()=>{if(!await saveTopics(defaults,'en'))return;if(Object.hasOwn(cats,selected)&&!defaults.includes(selected))location.href='/news/'};
+$('preferences-reset').onclick=async()=>{if(!await saveTopics(defaults,'en',[]))return;if(Object.hasOwn(cats,selected)&&!defaults.includes(selected))location.href='/news/'};
 nav();topicControls();
-function valid(a){try{return a.language===language&&new URL(a.url).protocol==='https:'&&typeof a.title==='string'&&Number.isFinite(a.date)}catch{return false}}
+function valid(a){try{return !hiddenSources.includes(a.publication)&&a.language===language&&new URL(a.url).protocol==='https:'&&typeof a.title==='string'&&Number.isFinite(a.date)}catch{return false}}
 // Keep the reader's expanded summaries open through feed refreshes.
 const openSummaries=new Set();let summarySequence=0;
 function summaryData(a){
@@ -202,10 +234,10 @@ function render(){
 }
 async function load(){
  const n=++seq;$('refresh').disabled=true;$('status').classList.add('loading');$('status').textContent='We are loading the news just for you…';
- await Promise.all(keys.map(async k=>{try{const r=await fetch('/news/api?category='+encodeURIComponent(k)+'&language='+language);if(!r.ok)throw Error();const d=await r.json();if(d.language!==language||!Array.isArray(d.articles))throw Error();if(n===seq){data[k]=d;render()}}catch{if(n===seq){data[k]={error:true};render()}}}));
- if(n===seq){const visible=keys.map(k=>data[k]).filter(Boolean),articles=visible.flatMap(d=>d.articles||[]).filter(valid),count=new Set(articles.map(a=>a.url)).size,checks=visible.map(d=>d.checked).filter(Number.isFinite),failed=visible.filter(d=>d.error||d.sources?.every(s=>s.state==='unavailable')).length;
+ await Promise.all(keys.map(async k=>{try{const r=await fetch('/news/api?category='+encodeURIComponent(k)+'&language='+language+(hiddenSources.length?'&exclude='+encodeURIComponent(hiddenSources.join(',')):''));if(!r.ok)throw Error();const d=await r.json();if(d.language!==language||!Array.isArray(d.articles))throw Error();if(n===seq){data[k]=d;render()}}catch{if(n===seq){data[k]={error:true};render()}}}));
+ if(n===seq){const visible=keys.map(k=>data[k]).filter(Boolean),articles=visible.flatMap(d=>d.articles||[]).filter(valid),count=new Set(articles.map(a=>a.url)).size,checks=visible.map(d=>d.checked).filter(Number.isFinite),failed=visible.filter(d=>d.error||d.sources?.length&&d.sources.every(s=>s.state==='unavailable')).length;
  $('status').classList.remove('loading');
- $('status').textContent=(count?count+' screened headlines':'No screened headlines in this language for the selected topics yet.')+(checks.length?' · Oldest category check '+new Date(Math.min(...checks)).toLocaleTimeString():'')+(failed?' · '+failed+' unavailable categories':'');$('refresh').disabled=false}
+ $('status').textContent=(count?count+' screened headlines':'No matching headlines. Check your topics, language and enabled sources.')+(checks.length?' · Oldest category check '+new Date(Math.min(...checks)).toLocaleTimeString():'')+(failed?' · '+failed+' unavailable categories':'');$('refresh').disabled=false}
 }
 $('search').oninput=render;$('refresh').onclick=load;render();
 function startNews(){if(!seq)load()}

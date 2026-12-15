@@ -22,8 +22,10 @@ test('private account reads require Identity verification and exclude personal f
     email:'test@example.invalid', user_metadata:{cerf_topics:[],plan:'intelligence'}}));
   const result = await reader(request());
   assert.match(result.headers.get('cache-control'), /no-store/);
-  assert.deepEqual(await result.json(), {id:'one',topics:[],language:'en',plan:'free'});
+  assert.deepEqual(await result.json(), {id:'one',topics:[],hiddenSources:[],language:'en',plan:'free'});
   lookup.mock.mockImplementation(async () => Response.json({id:'one',confirmed_at:'2026-01-01',
-    user_metadata:{cerf_language:'es'}}));
-  assert.equal((await (await reader(request())).json()).language,'es');
+    user_metadata:{cerf_language:'es',cerf_hidden_sources:['NPR',false,42]}}));
+  const saved=await (await reader(request())).json();
+  assert.equal(saved.language,'es');
+  assert.deepEqual(saved.hiddenSources,['NPR']);
 });

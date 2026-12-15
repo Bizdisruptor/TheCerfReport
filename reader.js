@@ -22,19 +22,22 @@ async function profile(user) {
 
 async function connect(user) {
   form.reset();
+  el('account-actions').hidden = true;
   el('guest').hidden = true;
   el('member').hidden = false;
   el('reader-name').textContent = 'Signed in as ' + user.email;
   readerSession = {save: async () => {throw Error();}};
   el('preferences-note').textContent = 'Loading preferences…';
-  const data = await profile(user);
+  const [data,names] = await Promise.all([profile(user),
+    fetch('/news/api?category=sources').then(r=>r.ok?r.json():[]).catch(()=>[])]);
+  sourceNames=Array.isArray(names)?names:[];
   readerSession = {
-    async save(next,choice) {
+    async save(next,choice,excluded) {
       if ((await getUser())?.id !== user.id) throw Error();
-      await updateUser({data:{cerf_topics:next,cerf_language:choice}});
+      await updateUser({data:{cerf_topics:next,cerf_language:choice,cerf_hidden_sources:excluded}});
     }
   };
-  applyTopics(data.topics ?? storedTopics(),data.language);
+  applyTopics(data.topics ?? storedTopics(),data.language,data.hiddenSources);
   el('preferences-note').textContent = data.topics === null
     ? 'Choose Save preferences to sync these choices across devices.'
     : 'Your preferences sync across devices when you save.';
@@ -50,7 +53,7 @@ async function run(action, failure) {
 
 form.onsubmit = event => {
   event.preventDefault();
-  const mode = event.submitter?.id;
+  const mode = event.submitter?.id || (el('login').hidden?'signup':'login');
   run(async () => {
     if (mode === 'signup' || mode === 'recover') {
       if (password.value.length < 10) return message('Choose a password with at least 10 characters.');
@@ -66,6 +69,8 @@ form.onsubmit = event => {
       return;
     }
     await connect(await login(email.value.trim(), password.value));
+    el('source-settings').open = true;
+    el('source-settings').scrollIntoView({block:'nearest'});
   }, 'Could not complete that request. Check your email and password or try again.');
 };
 el('forgot').onclick = () => {
@@ -78,6 +83,8 @@ el('forgot').onclick = () => {
 el('logout').onclick = () => run(async () => {
   await logout();
   readerSession = null;
+  sourceNames=[];
+  el('account-actions').hidden=false;
   applyTopics(storedTopics(),storedLanguage());
   el('guest').hidden = false;
   el('member').hidden = true;
@@ -85,6 +92,16 @@ el('logout').onclick = () => run(async () => {
   el('preferences-note').textContent = 'Guest choices stay on this device.';
 }, 'Sign out failed. Please try again.');
 
+function showAccount(register){
+  if(panel.hidden)el('preferences-toggle').click();
+  el('signup').hidden=!register;
+  el('login').hidden=el('forgot').hidden=register;
+  password.autocomplete=register?'new-password':'current-password';
+  el('guest').querySelector('strong').textContent=register?'Register for curated news':'Sign in to your news feed';
+  email.focus();
+}
+el('register-open').onclick=()=>showAccount(true);
+el('login-open').onclick=()=>showAccount(false);
 el('reader').hidden = false;
 if (callback && panel.hidden) el('preferences-toggle').click();
 run(async () => {

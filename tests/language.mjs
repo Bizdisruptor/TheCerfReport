@@ -32,6 +32,11 @@ test('English feed with same-title Spanish and English destinations, independent
   assert.match(result.headers['Netlify-Vary'],/language/);
   assert.deepEqual(JSON.parse(result.body).articles.map(a=>a.url),['https://www.npr.org/'+(language==='es'?'spanish':'english')]);
  }
+ const hidden=await handler({queryStringParameters:{category:'political',language:'en',exclude:'NPR'}});
+ assert.deepEqual(JSON.parse(hidden.body).articles,[]);
+ assert.match(hidden.headers['Cache-Control'],/no-store/);
+ const restored=await handler({queryStringParameters:{category:'political',language:'en'}});
+ assert.equal(JSON.parse(restored.body).articles[0].publication,'NPR');
 });
 test('Markets orders by date across publishers and priority levels',()=>{
  const rows=[1,3,2,4].map(date=>({date,category:'finance',title:date===1?'Record earnings surge':'Update',url:'https://'+(date===2?'abcnews.com':'npr.org')+'/'+date}));

@@ -24,7 +24,9 @@ export default async function reader(request) {
     if (!user.id || !user.confirmed_at) return reply({}, 401);
     const topics = user.user_metadata?.cerf_topics;
     const language = user.user_metadata?.cerf_language;
-    return reply({id:user.id, language:['en','es','fr'].includes(language) ? language : 'en', topics:Array.isArray(topics) ? topics : null, plan:membership(user)});
+    const hidden = user.user_metadata?.cerf_hidden_sources;
+    const hiddenSources = Array.isArray(hidden) ? hidden.filter(v=>typeof v==='string' && v.length<=80 && !v.includes(',')).slice(0,100) : [];
+    return reply({id:user.id, hiddenSources, language:['en','es','fr'].includes(language) ? language : 'en', topics:Array.isArray(topics) ? topics : null, plan:membership(user)});
   } catch {
     return reply({}, 503);
   }

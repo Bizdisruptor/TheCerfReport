@@ -368,6 +368,28 @@ feeds.sports=[
  ["CBS Sports","https://www.cbsnews.com/latest/rss/sports",["cbsnews.com"]],
  ["ESPN","https://www.espn.com/espn/rss/news",["espn.com"]]
 ];
+const journals = {
+ plosmedicine:['PLOS Medicine','pmed'],
+ digitalhealth:['PLOS Digital Health','pdig'],
+ globalpublichealth:['PLOS Global Public Health','pgph']
+};
+const gazette=section=>['Harvard Gazette','https://news.harvard.edu/gazette/section/'+section+'/feed/',['news.harvard.edu']];
+feeds.health=[
+ ...Object.entries(journals).map(([slug,[name]])=>[name,'https://journals.plos.org/'+slug+'/feed/atom',['journals.plos.org']]),
+ gazette('health')
+];
+feeds.science.push(gazette('science-technology'));
+feeds.business.push(
+ ['Harvard Business Review','https://feeds.feedburner.com/harvardbusiness',['hbr.org']],
+ ['Knowledge at Wharton','https://knowledge.wharton.upenn.edu/feed/',['knowledge.wharton.upenn.edu']],
+ gazette('business-economy')
+);
+// Keep publisher choices stable across desks, categories and wire service credits.
+function publication(name){
+ return /^(NPR|PBS|CNBC|ProPublica)\b/.exec(name)?.[1] ||
+   ({'ABC Sports':'ABC News','CBS Sports':'CBS News'})[name] || name;
+}
+const catalog=[...new Set(Object.values(feeds).flat().map(([name])=>publication(name)))].sort();
 const sportCategories=new Set(["sports","mountain_biking","snowboarding"]);
 const parser = new XMLParser({ignoreAttributes:false,processEntities:false,parseTagValue:false,removeNSPrefix:true});
 const cache = new Map();
@@ -375,7 +397,9 @@ const OPEN = new Set(['npr.org','pbs.org','propublica.org','aljazeera.com','fran
 // Open-article routes verified against anonymous article requests and ordinary reader access.
 function approvedOpenRoute(u){
  const h=u.hostname,p=u.pathname;
- return [...OPEN].some(d=>domainMatch(h,d)) ||
+ return (h==='news.harvard.edu'&&/^\/gazette\/story\/20\d{2}\/\d{2}\//.test(p)) ||
+ (h==='knowledge.wharton.upenn.edu'&&/^\/article\/[^/]+\/?$/.test(p)) ||
+ [...OPEN].some(d=>domainMatch(h,d)) ||
  (domainMatch(h,'techcrunch.com')&&/^\/20\d{2}\/\d{2}\/\d{2}\/[^/]+\/?$/i.test(p)) ||
  (domainMatch(h,'arstechnica.com')&&/^\/(?:security|tech-policy|information-technology|ai|science|space|gadgets|cars|health|tech|google|apple)\/20\d{2}\/\d{2}\/[^/]+\/?$/i.test(p)) || ((domainMatch(h,'abcnews.com')||domainMatch(h,'abcnews.go.com'))&&/^\/[^/]+\/(story|wireStory)\//i.test(p)) || (domainMatch(h,'cbsnews.com')&&p.startsWith('/news/')) || (domainMatch(h,'newsnationnow.com')&&/^\/(politics|world|us-news)\//.test(p));
 }
@@ -466,6 +490,18 @@ export function destinationLanguage($, news, body) {
  return language;
 }
 
+// PLOS uses citation metadata instead of NewsArticle JSON-LD. Require an
+// exact DOI, an open licence and substantial full text outside the abstract.
+function openResearch($,url){
+ const u=new URL(url),slug=u.pathname.split('/')[1];
+ if(u.hostname!=='journals.plos.org'||!Object.hasOwn(journals,slug)||u.pathname!=='/'+slug+'/article')return false;
+ const [journal,prefix]=journals[slug],doi=u.searchParams.get('id');
+ const meta=name=>$('meta[name="citation_'+name+'"]').attr('content');
+ return meta('journal_title')===journal && meta('article_type')==='Research Article' &&
+  doi?.startsWith('10.1371/journal.'+prefix+'.') && meta('doi')===doi &&
+  $('#licenseShort').text().trim()==='Open Access' && $('#artText > .section').length>=2;
+}
+
 export function assess(html,url,status=200,category='political',evidence) {
  if(status!==200) return 'unavailable';
  const $=load(html); const hostname=new URL(url).hostname;
@@ -477,7 +513,9 @@ export function assess(html,url,status=200,category='political',evidence) {
  if(records.some(restricted)||news.some(o=>[o.hasPart].flat().filter(Boolean).some(restricted)))return 'restricted';
  if(news.some(o=>badLabel.test(String(o.articleSection||'')))||(!sportCategories.has(category)&&sportsArticle($,news,url)))return 'not-news';
  if(/(?:^|\/)(?:opinion|editorial|reviews?|shopping|deals|sponsored|advertorial|press-releases?|video|podcasts?|insider)(?:\/|$)/i.test(new URL(url).pathname))return 'not-news';
- if(!news.length)return 'unknown';
+ const plos=hostname==='journals.plos.org';
+ if(plos ? !openResearch($,url) : !news.length)return 'unknown';
+ if(domainMatch(hostname,'hbr.org')&&/"paywallEligible"\s*:\s*true/.test(html))return 'restricted';
  if(domainMatch(hostname,'cnbc.com')&&/(?:^|\/)(?:pro|investingclub|select|make-it)(?:\/|$)/i.test(new URL(url).pathname))return 'not-news';
  $('script,style,noscript,template,iframe,nav,footer,aside,header,[hidden],[aria-hidden="true"]').remove();
  const body=$('body').text().replace(/\s+/g,' ');
@@ -489,13 +527,14 @@ export function assess(html,url,status=200,category='political',evidence) {
  const registerTeaser=e=>registerFree&&$(e).closest('.toplist-results').length>0&&($(e).hasClass('paywall-position-hidePaywallLabel')||($(e).hasClass('kicker-paywall-container')&&$(e).closest('.paywall-position-hidePaywallLabel').length>0));
  if(wall.toArray().some(e=>$(e).text().trim().length>0 && !registerTeaser(e) && !/no[-_ ]paywall|paywall[-_ ]free/i.test($(e).attr('class')||'')))return 'restricted';
  // Use visible paragraphs rather than counting hidden data or the navigation chrome.
- const containers=$(domainMatch(hostname,'cnbc.com')?'article, [itemprop="articleBody"], main, #storytext, .ArticleBody-articleBody':'article, [itemprop="articleBody"], main, #storytext');
+ const containers=plos?$('#artText > .section').parent():$(domainMatch(hostname,'cnbc.com')?'article, [itemprop="articleBody"], main, #storytext, .ArticleBody-articleBody':'article, [itemprop="articleBody"], main, #storytext');
+ if(plos)containers.children(':not(.section)').remove();
  const long=containers.toArray().map(c=>$(c).find('p').map((_,p)=>$(p).text().trim()).get().filter(t=>t.split(/\s+/).length>=12).join(' ')).sort((a,b)=>b.length-a.length)[0]||'';
  if(long.split(/\s+/).length<110)return 'unknown';
  const explicit=cnbc==='free'||news.some(o=>o.isAccessibleForFree===true||o.isAccessibleForFree==='true');
  // For approved open-web newsrooms, substantial visible reporting is affirmative evidence;
  // mixed-access publishers must also explicitly mark the article free.
- if(!explicit&&!approvedOpenRoute(new URL(url)))return 'unknown';
+ if(!plos&&!explicit&&!approvedOpenRoute(new URL(url)))return 'unknown';
  if(evidence)evidence.language=destinationLanguage($,news,long);
  return 'screened';
 }
@@ -592,7 +631,8 @@ async function sourceFeed([source,url,domains],category){
   const rows=[items].flat().slice(0,40).flatMap(item=>{
    try{
     const title=clean(item.title), link=[item.link].flat().find(x=>typeof x==='string'||x?.['@_rel']==='alternate'||(!x?.['@_rel']&&x?.['@_href']));
-    const u=new URL(typeof link==='string'?link:link?.['@_href']??link?.['#text']);
+    const href=typeof link==='string'?link:link?.['@_href']??link?.['#text'];
+    const u=new URL(href,source==='Harvard Business Review'?'https://hbr.org':undefined);
     const date=Date.parse(item.pubDate??item.published??item.updated??item.date);
     const labels=[item.category].flat().filter(Boolean).map(x=>typeof x==='object'?x['@_term']??x['#text']:x).join(' ');
     if(!title||!allowed(u,domains)||!Number.isFinite(date)||date>Date.now()+3600000||Date.now()-date>7*86400000||badLabel.test(u.pathname+' '+labels)||(!sportCategories.has(category)&&sportsTags(item.category))||/\b(sponsored|advertorial|gear deals|press release)\b/i.test(title))return [];
@@ -603,7 +643,7 @@ async function sourceFeed([source,url,domains],category){
  }catch{return {source,items:[],failed:true}}
 }
 // Give each publisher a fair chance to be screened, irrespective of feed volume.
-function publisher(a){const host=new URL(a.url).hostname.replace(/^www\./,'');return host==='abcnews.go.com'?'abcnews.com':host.split('.').slice(-2).join('.');}
+function publisher(a){if(a.source?.startsWith('PLOS '))return a.source;const host=new URL(a.url).hostname.replace(/^www\./,'');return host==='abcnews.go.com'?'abcnews.com':host.split('.').slice(-2).join('.');}
 // Editorial signals are conservative headline rules, not predictions or political scores.
 export function importance(a){
  const title=String(a.title||'');
@@ -643,12 +683,15 @@ export function balancedPublish(articles){
 }
 export const handler=async event=>{
  if(event.httpMethod&&event.httpMethod!=='GET')return {statusCode:405,body:'Method not allowed'};
+ if(event.queryStringParameters?.category==='sources')return {statusCode:200,headers:{'Content-Type':'application/json'},body:JSON.stringify(catalog)};
  const cat=event.queryStringParameters?.category??'political';
  if(!Object.hasOwn(feeds,cat))return {statusCode:400,body:'Invalid category'};
  const language=event.queryStringParameters?.language??'en';
  if(!['en','es','fr'].includes(language))return {statusCode:400,body:'Invalid language'};
  const key=cat+':'+language;
- const old=cache.get(key);if(old&&Date.now()-old.time<900000)return old.response;
+ const hidden=new Set((event.queryStringParameters?.exclude||'').split(',').filter(x=>catalog.includes(x)));
+ const old=cache.get(key);
+ if(old&&Date.now()-old.time<900000)return publish(old,hidden);
  const sources=feeds[cat].map(f=>f[1]==='https://www.france24.com/en/rss'
    ? [f[0],'https://www.france24.com/'+language+'/rss',f[2]] : f);
  const results=await Promise.all(sources.map(f=>sourceFeed(f,cat)));
@@ -663,17 +706,23 @@ export const handler=async event=>{
     if(preview?.kind==='editorial' ? language==='en' :
        preview?.text && detectText(preview.text,.035)===language)summary=preview;
    }catch{}
-   return {title:a.title,url,source:creditedSource(p.html,a.source),date:a.date,category:a.category,language,...(summary?{summary}:{})};
+   return {title:a.title,url,publication:publication(a.source),source:creditedSource(p.html,a.source),date:a.date,category:a.category,language,...(summary?{summary}:{})};
   }catch{return null}
  }));
+ const batch={time:Date.now(),language,checked,results:results.map(r=>({source:r.source,state:r.failed?'unavailable':'retrieved'}))};
+ if(checked.some(Boolean))cache.set(key,batch);
+ return publish(batch,hidden);
+};
+function publish({time,language,checked,results},hidden){
  const unique=new Set();
- const articles=balancedPublish(checked.filter(Boolean).sort(compare).filter(a=>{
+ const articles=balancedPublish(checked.filter(a=>a&&!hidden.has(a.publication)).sort(compare).filter(a=>{
   const title=a.title.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
   if(unique.has(a.url)||unique.has(title))return false;
   unique.add(a.url);unique.add(title);return true;
  }));
- const response={statusCode:200,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'public,max-age=60','Netlify-CDN-Cache-Control':'public,max-age=900,durable','Netlify-Vary':'query=category|language','X-Content-Type-Options':'nosniff'},body:JSON.stringify({language,articles,checked:Date.now(),excluded:checked.length-articles.length,sources:results.map(r=>({source:r.source,state:r.failed?'unavailable':'retrieved'}))})};
- if(articles.length)cache.set(key,{time:Date.now(),response});else response.headers['Netlify-CDN-Cache-Control']='public,max-age=120';
+ const response={statusCode:200,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'public,max-age=60','Netlify-CDN-Cache-Control':'public,max-age=900,durable','Netlify-Vary':'query=category|language|exclude','X-Content-Type-Options':'nosniff'},body:JSON.stringify({language,articles,checked:time,excluded:checked.length-articles.length,sources:results.filter(r=>!hidden.has(publication(r.source)))})};
+ if(hidden.size)response.headers['Cache-Control']=response.headers['Netlify-CDN-Cache-Control']='private,no-store';
+ else if(!articles.length)response.headers['Netlify-CDN-Cache-Control']='public,max-age=120';
  return response;
 };
 
