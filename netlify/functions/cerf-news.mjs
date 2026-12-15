@@ -354,9 +354,23 @@ const feeds = {
     ]
   ]
 };
+// Dedicated desks, not merely general news feeds.
+const earnings = ["CNBC Earnings","https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=15839135",["cnbc.com"]];
+feeds.finance.push(earnings,["CNBC Markets","https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=20409666",["cnbc.com"]]);
+feeds.business.push(earnings);
+feeds.political.push(["CalMatters","https://calmatters.org/feed/",["calmatters.org"]]);
+feeds.world.push(["ICIJ","https://www.icij.org/feed/",["icij.org"]]);
+feeds.technology.push(["Rest of World","https://restofworld.org/feed/",["restofworld.org"]],["Semiconductor Engineering","https://semiengineering.com/feed/",["semiengineering.com"]]);
+feeds.science.push(["KFF Health News","https://kffhealthnews.org/feed/",["kffhealthnews.org"]]);
+feeds.sports=[
+ ["ABC Sports","https://abcnews.com/abcnews/sportsheadlines",["abcnews.com","abcnews.go.com"]],
+ ["CBS Sports","https://www.cbsnews.com/latest/rss/sports",["cbsnews.com"]],
+ ["ESPN","https://www.espn.com/espn/rss/news",["espn.com"]]
+];
+const sportCategories=new Set(["sports","mountain_biking","snowboarding"]);
 const parser = new XMLParser({ignoreAttributes:false,processEntities:false,parseTagValue:false,removeNSPrefix:true});
 const cache = new Map();
-const OPEN = new Set(['npr.org','pbs.org','propublica.org','aljazeera.com','france24.com']);
+const OPEN = new Set(['npr.org','pbs.org','propublica.org','aljazeera.com','france24.com','icij.org','calmatters.org','restofworld.org','kffhealthnews.org','semiengineering.com']);
 // Open-article routes verified against anonymous article requests and ordinary reader access.
 function approvedOpenRoute(u){
  const h=u.hostname,p=u.pathname;
@@ -423,7 +437,7 @@ function cnbcAccess($,url){
  });
  return states.includes(true)?'restricted':states.includes(false)?'free':null;
 }
-export function assess(html,url,status=200) {
+export function assess(html,url,status=200,category='political') {
  if(status!==200) return 'unavailable';
  const $=load(html); const hostname=new URL(url).hostname;
  const records=jsonRecords($), types=o=>[o['@type']].flat().filter(Boolean).map(String);
@@ -432,7 +446,7 @@ export function assess(html,url,status=200) {
  if(records.some(o=>types(o).some(t=>blockedTypes.test(t))))return 'not-news';
  const restricted=o=>o.isAccessibleForFree===false||o.isAccessibleForFree==='false'||o.requiresSubscription===true||o.requiresSubscription==='true';
  if(records.some(restricted)||news.some(o=>[o.hasPart].flat().filter(Boolean).some(restricted)))return 'restricted';
- if(news.some(o=>badLabel.test(String(o.articleSection||'')))||sportsArticle($,news,url))return 'not-news';
+ if(news.some(o=>badLabel.test(String(o.articleSection||'')))||(!sportCategories.has(category)&&sportsArticle($,news,url)))return 'not-news';
  if(/(?:^|\/)(?:opinion|editorial|reviews?|shopping|deals|sponsored|advertorial|press-releases?|video|podcasts?|insider)(?:\/|$)/i.test(new URL(url).pathname))return 'not-news';
  if(!news.length)return 'unknown';
  if(domainMatch(hostname,'cnbc.com')&&/(?:^|\/)(?:pro|investingclub|select|make-it)(?:\/|$)/i.test(new URL(url).pathname))return 'not-news';
@@ -457,7 +471,10 @@ export function assess(html,url,status=200) {
 }
 export function creditedSource(html,source){
  const records=jsonRecords(load(html));
- return records.some(o=>[o['@type']].flat().some(t=>articleTypes.test(String(t))) && [o.author].flat().filter(Boolean).some(a=>/\bAssociated Press\b/i.test(typeof a==='string'?a:String(a.name||''))))?'AP via '+source:source;
+ const authors=records.filter(o=>[o['@type']].flat().some(t=>articleTypes.test(String(t)))).flatMap(o=>[o.author].flat().filter(Boolean).map(a=>typeof a==='string'?a:String(a.name||'')));
+ if(authors.some(a=>/\bAssociated Press\b/i.test(a)))return 'AP via '+source;
+ if(authors.some(a=>/\bReuters\b/i.test(a)))return 'Reuters via '+source;
+ return source;
 }
 function clean(s){
  const raw=typeof s==='object'?s?.['#text']??'':s??'';
@@ -542,13 +559,13 @@ async function sourceFeed([source,url,domains],category){
   const {html}=await fetchText(url,[new URL(url).hostname,...domains]);
   if(/<!DOCTYPE|<!ENTITY/i.test(html))throw Error('untrusted XML');
   const d=parser.parse(html),items=d.rss?.channel?.item??d.feed?.entry??d.RDF?.item??[];
-  const rows=[items].flat().slice(0,12).flatMap(item=>{
+  const rows=[items].flat().slice(0,40).flatMap(item=>{
    try{
     const title=clean(item.title), link=[item.link].flat().find(x=>typeof x==='string'||x?.['@_rel']==='alternate'||(!x?.['@_rel']&&x?.['@_href']));
     const u=new URL(typeof link==='string'?link:link?.['@_href']??link?.['#text']);
     const date=Date.parse(item.pubDate??item.published??item.updated??item.date);
     const labels=[item.category].flat().filter(Boolean).map(x=>typeof x==='object'?x['@_term']??x['#text']:x).join(' ');
-    if(!title||!allowed(u,domains)||!Number.isFinite(date)||date>Date.now()+3600000||Date.now()-date>7*86400000||badLabel.test(u.pathname+' '+labels)||sportsTags(item.category)||/\b(sponsored|advertorial|gear deals|press release)\b/i.test(title))return [];
+    if(!title||!allowed(u,domains)||!Number.isFinite(date)||date>Date.now()+3600000||Date.now()-date>7*86400000||badLabel.test(u.pathname+' '+labels)||(!sportCategories.has(category)&&sportsTags(item.category))||/\b(sponsored|advertorial|gear deals|press release)\b/i.test(title))return [];
     return [{title,url:normalize(u),source,date,category,domains,feedDescription:clean(item.description??item.summary??'').slice(0,2400)}];
    }catch{return []}
   });
@@ -557,31 +574,42 @@ async function sourceFeed([source,url,domains],category){
 }
 // Give each publisher a fair chance to be screened, irrespective of feed volume.
 function publisher(a){const host=new URL(a.url).hostname.replace(/^www\./,'');return host==='abcnews.go.com'?'abcnews.com':host.split('.').slice(-2).join('.');}
+// Editorial signals are conservative headline rules, not predictions or political scores.
+export function importance(a){
+ const title=String(a.title||'');
+ let p=0;
+ if(/\b(?:earnings|quarterly results|quarterly revenue|net income|profit|revenue|sales)\b/i.test(title)&&/\b(?:reports?|beats?|misses?|surges?|jumps?|falls?|drops?|plunges?|soars?|record|doubl(?:es|ed)|tripl(?:es|ed)|growth|forecast|guidance)\b|\d+%/i.test(title))p=3;
+ if(p&&/\b(?:preview|expected|expectations|ahead of|could|may|analysts? expect|forecast)\b/i.test(title))p=2;
+ if(/\b(?:interest rate cut|rate hike|rate decision|inflation report|ceasefire|peace agreement|declares bankruptcy|files for bankruptcy|supreme court rules|acquires|merger|antitrust ruling|indictment|major data breach)\b/i.test(title))p=Math.max(p,3);
+ if(/\b(?:investigation finds|investigation reveals|audit finds|whistleblower|sanctions|tariffs?|recalls?|clinical trial|semiconductor|chipmaker|memory chips?|earnings|guidance|acquisition|rate cut|inflation)\b/i.test(title))p=Math.max(p,2);
+ if(/\b(?:what to watch|how to watch|stocks? to buy|price target|daily horoscope)\b/i.test(title))p=Math.min(p,1);
+ return p;
+}
+function compare(a,b){return importance(b)-importance(a)||b.date-a.date;}
 export function balancedCandidates(results,max=24){
  const buckets=new Map(),seen=new Set();
- for(const a of results.flatMap(r=>r.items).sort((a,b)=>b.date-a.date)){
+ for(const a of results.flatMap(r=>r.items).sort(compare)){
   const k=a.title.toLowerCase().replace(/\W/g,'');
   if(seen.has(k)||seen.has(a.url))continue;
   seen.add(k);seen.add(a.url);
   const pub=publisher(a);if(!buckets.has(pub))buckets.set(pub,[]);
-  const bucket=buckets.get(pub);if(bucket.length<5)bucket.push(a);
+  const bucket=buckets.get(pub);if(bucket.length<6)bucket.push(a);
  }
  const out=[];
- for(let i=0;i<5&&out.length<max;i++){
-  const batch=[...buckets.values()].map(b=>b[i]).filter(Boolean).sort((a,b)=>b.date-a.date);
+ for(let i=0;i<6&&out.length<max;i++){
+  const batch=[...buckets.values()].map(b=>b[i]).filter(Boolean).sort(compare);
   out.push(...batch.slice(0,max-out.length));
  }
  return out;
 }
 export function balancedPublish(articles){
  const buckets=new Map();
- for(const a of articles.sort((a,b)=>b.date-a.date)){
+ for(const a of articles.sort(compare)){
   const pub=publisher(a);if(!buckets.has(pub))buckets.set(pub,[]);
   if(buckets.get(pub).length<3)buckets.get(pub).push(a);
  }
- // Ordering is by recency within each round. No publisher fills the top of a category.
- const out=[];for(let i=0;i<3;i++)out.push(...[...buckets.values()].map(b=>b[i]).filter(Boolean).sort((a,b)=>b.date-a.date));
- return out.slice(0,15);
+ const out=[];for(let i=0;i<3;i++)out.push(...[...buckets.values()].map(b=>b[i]).filter(Boolean).sort(compare));
+ return out.slice(0,15).map(a=>({...a,priority:importance(a)}));
 }
 export const handler=async event=>{
  if(event.httpMethod&&event.httpMethod!=='GET')return {statusCode:405,body:'Method not allowed'};
@@ -591,7 +619,7 @@ export const handler=async event=>{
  const results=await Promise.all(feeds[cat].map(f=>sourceFeed(f,cat)));
  const candidates=balancedCandidates(results,24);
  const checked=await Promise.all(candidates.map(async a=>{
-  try{const p=await fetchText(a.url,a.domains);const url=normalize(new URL(p.url));const state=assess(p.html,url);let summary;if(state==='screened'){try{summary=articleSummary(p.html,url,a.title,a.feedDescription)}catch{}}return {state,article:{title:a.title,url,source:state==='screened'?creditedSource(p.html,a.source):a.source,date:a.date,category:a.category,...(summary?{summary}:{})}}}catch{return {state:'unavailable'}}
+  try{const p=await fetchText(a.url,a.domains);const url=normalize(new URL(p.url));const state=assess(p.html,url,200,a.category);let summary;if(state==='screened'){try{summary=articleSummary(p.html,url,a.title,a.feedDescription)}catch{}}return {state,article:{title:a.title,url,source:state==='screened'?creditedSource(p.html,a.source):a.source,date:a.date,category:a.category,...(summary?{summary}:{})}}}catch{return {state:'unavailable'}}
  }));
  const unique=new Set();
  const articles=balancedPublish(checked.filter(x=>x.state==='screened'&&!unique.has(x.article.url)&&unique.add(x.article.url)).map(x=>x.article));
@@ -599,3 +627,4 @@ export const handler=async event=>{
  if(articles.length)cache.set(cat,{time:Date.now(),response});else response.headers['Netlify-CDN-Cache-Control']='public,max-age=120';
  return response;
 };
+
