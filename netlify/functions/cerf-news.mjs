@@ -330,6 +330,20 @@ function approvedOpenRoute(u){
 const blockedTypes = /OpinionNewsArticle|ReviewNewsArticle|AdvertiserContentArticle|SponsoredContentArticle/i;
 const articleTypes = /^(NewsArticle|ReportageNewsArticle|Article|AnalysisNewsArticle)$/i;
 const badLabel = /(?:^|[/\s-])(opinion|editorial|sponsored|advertorial|press-release|shopping|deals|reviews?)(?:$|[/\s-])/i;
+// Publishers can put sports wire stories in unrelated sections. Check independent
+// topic tags and sports-desk bylines, not just the feed's declared section.
+const sportsTopic = /^(?:sports?|athletics|(?:professional |college |high school )?(?:american )?football|(?:nfl|nba|wnba|mlb|nhl|mls)(?: football| basketball| baseball| hockey| soccer)?|basketball|baseball|ice hockey|soccer|tennis|golf|athlete injuries|sports news)$/i;
+function sportsTags(v){
+ return [v].flat(Infinity).filter(Boolean).some(x=>{
+  if(typeof x==='object')return sportsTags(x.name??x['#text']??x['@_term']??'');
+  return String(x).split(/[,;|/]/).some(t=>sportsTopic.test(t.trim()));
+ });
+}
+function sportsArticle($,news,url){
+ if(/(?:^|\/)(?:sports?|scores|nfl|nba|wnba|mlb|nhl|mls)(?:\/|$)/i.test(new URL(url).pathname))return true;
+ if(news.some(o=>sportsTags([o.articleSection,o.keywords,o.about,o.genre])||[o.author].flat().filter(Boolean).some(a=>/\bsports? (?:writer|reporter|correspondent|editor)\b/i.test(typeof a==='string'?a:String(a.name||'')))))return true;
+ return $('meta[name="keywords"],meta[property="article:section"],meta[property="article:tag"],meta[name="news_keywords"],meta[name="section"]').toArray().some(e=>sportsTags($(e).attr('content')));
+}
 const gateText = /subscribe to (?:continue|read|unlock|access)|sign (?:in|up) to (?:continue|read|unlock|access)|register to (?:continue|read|unlock|access)|for subscribers only|members[- ]only (?:article|content|story)|you have reached your (?:free|article) limit|this (?:article|story) is (?:only )?(?:available|exclusive) (?:to|for) (?:our )?(?:members|subscribers)/i;
 const domainMatch=(host,d)=>host===d||host.endsWith('.'+d);
 const allowed=(u,domains)=>u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&domains.some(d=>domainMatch(u.hostname,d));
@@ -346,7 +360,7 @@ export function assess(html,url,status=200) {
  if(records.some(o=>types(o).some(t=>blockedTypes.test(t))))return 'not-news';
  const restricted=o=>o.isAccessibleForFree===false||o.isAccessibleForFree==='false'||o.requiresSubscription===true||o.requiresSubscription==='true';
  if(records.some(restricted)||news.some(o=>[o.hasPart].flat().filter(Boolean).some(restricted)))return 'restricted';
- if(news.some(o=>badLabel.test(String(o.articleSection||''))))return 'not-news';
+ if(news.some(o=>badLabel.test(String(o.articleSection||'')))||sportsArticle($,news,url))return 'not-news';
  if(/(?:^|\/)(?:opinion|editorial|reviews?|shopping|deals|sponsored|advertorial|press-releases?|video|podcasts?|insider)(?:\/|$)/i.test(new URL(url).pathname))return 'not-news';
  if(!news.length)return 'unknown';
  $('script,style,noscript,template,iframe,nav,footer,aside,header,[hidden],[aria-hidden="true"]').remove();
@@ -397,7 +411,7 @@ async function sourceFeed([source,url,domains],category){
     const u=new URL(typeof link==='string'?link:link?.['@_href']??link?.['#text']);
     const date=Date.parse(item.pubDate??item.published??item.updated??item.date);
     const labels=[item.category].flat().filter(Boolean).map(x=>typeof x==='object'?x['@_term']??x['#text']:x).join(' ');
-    if(!title||!allowed(u,domains)||!Number.isFinite(date)||date>Date.now()+3600000||Date.now()-date>7*86400000||badLabel.test(u.pathname+' '+labels)||/\b(sponsored|advertorial|gear deals|press release)\b/i.test(title))return [];
+    if(!title||!allowed(u,domains)||!Number.isFinite(date)||date>Date.now()+3600000||Date.now()-date>7*86400000||badLabel.test(u.pathname+' '+labels)||sportsTags(item.category)||/\b(sponsored|advertorial|gear deals|press release)\b/i.test(title))return [];
     return [{title,url:normalize(u),source,date,category,domains}];
    }catch{return []}
   });

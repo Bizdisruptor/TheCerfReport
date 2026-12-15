@@ -19,3 +19,13 @@ assert.equal(balancedPublish(rows).filter(a=>a.source==='NPR').length,3);
 assert.equal(creditedSource(good.replace('"@type":"NewsArticle"','"@type":"NewsArticle","author":[{"name":"Reporter Associated Press"}]'),'ABC News'),'AP via ABC News');
 assert.equal(creditedSource(good,'ABC News'),'ABC News');
 console.log('5 publisher diversity and attribution fixtures passed');
+
+// A politics section is not sufficient evidence that its AP wire story is political.
+const misfiledSports=good.replace('"@type":"NewsArticle"','"@type":"NewsArticle","articleSection":"Politics","keywords":"Sports, Athlete injuries, NFL football, Football","author":[{"name":"GREG BEACHAM AP sports writer"}]');
+assert.equal(assess(misfiledSports,'https://abcnews.com/Politics/wireStory/rams-lose-key-starter-injury-season-teetering-failure-138925538'),'not-news');
+assert.equal(assess(good.replace('"@type":"NewsArticle"','"@type":"NewsArticle","articleSection":"Politics","keywords":"Head injuries, Sports, NFL football, Football"'),'https://abcnews.com/Politics/wireStory/browns-opt-backfield-committee-approach-after-success-falcons-138925721'),'not-news');
+assert.equal(assess(good+'<meta name="keywords" content="Sports, Football">',url),'not-news');
+assert.equal(assess(good,'https://www.example.com/sports/a'),'not-news');
+assert.equal(assess(good.replace('"@type":"NewsArticle"','"@type":"NewsArticle","author":[{"name":"AP sports writer"}]'),url),'not-news');
+assert.equal(assess(good.replace('"@type":"NewsArticle"','"@type":"NewsArticle","articleSection":"Politics","keywords":"Congress, Public policy, Sports medicine"'),url),'screened');
+console.log('6 sports-topic screening fixtures passed');
