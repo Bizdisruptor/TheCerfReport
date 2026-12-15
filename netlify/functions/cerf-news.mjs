@@ -148,6 +148,13 @@ const feeds = {
       [
         "nbcnews.com"
       ]
+    ],
+    [
+      "CNBC",
+      "https://www.cnbc.com/id/10000664/device/rss/rss.html",
+      [
+        "cnbc.com"
+      ]
     ]
   ],
   "business": [
@@ -185,6 +192,20 @@ const feeds = {
       "https://feeds.nbcnews.com/nbcnews/public/business",
       [
         "nbcnews.com"
+      ]
+    ],
+    [
+      "TechCrunch",
+      "https://techcrunch.com/category/startups/feed/",
+      [
+        "techcrunch.com"
+      ]
+    ],
+    [
+      "CNBC",
+      "https://www.cnbc.com/id/10001147/device/rss/rss.html",
+      [
+        "cnbc.com"
       ]
     ]
   ],
@@ -245,8 +266,15 @@ const feeds = {
   ],
   "technology": [
     [
+      "TechCrunch",
+      "https://techcrunch.com/feed/",
+      [
+        "techcrunch.com"
+      ]
+    ],
+    [
       "The Register",
-      "https://www.theregister.com/headlines.atom",
+      "https://api.theregister.com/api/v1/article?orderBy=published&site_id=2&remapper=rss&content=node",
       [
         "theregister.com"
       ]
@@ -316,6 +344,13 @@ const feeds = {
       [
         "nbcnews.com"
       ]
+    ],
+    [
+      "Ars Technica",
+      "https://feeds.arstechnica.com/arstechnica/science",
+      [
+        "arstechnica.com"
+      ]
     ]
   ]
 };
@@ -325,7 +360,9 @@ const OPEN = new Set(['npr.org','pbs.org','propublica.org','aljazeera.com','fran
 // Open-article routes verified against anonymous article requests and ordinary reader access.
 function approvedOpenRoute(u){
  const h=u.hostname,p=u.pathname;
- return [...OPEN].some(d=>domainMatch(h,d)) || ((domainMatch(h,'abcnews.com')||domainMatch(h,'abcnews.go.com'))&&/^\/[^/]+\/(story|wireStory)\//i.test(p)) || (domainMatch(h,'cbsnews.com')&&p.startsWith('/news/')) || (domainMatch(h,'newsnationnow.com')&&/^\/(politics|world|us-news)\//.test(p));
+ return [...OPEN].some(d=>domainMatch(h,d)) ||
+ (domainMatch(h,'techcrunch.com')&&/^\/20\d{2}\/\d{2}\/\d{2}\/[^/]+\/?$/i.test(p)) ||
+ (domainMatch(h,'arstechnica.com')&&/^\/(?:security|tech-policy|information-technology|ai|science|space|gadgets|cars|health|tech|google|apple)\/20\d{2}\/\d{2}\/[^/]+\/?$/i.test(p)) || ((domainMatch(h,'abcnews.com')||domainMatch(h,'abcnews.go.com'))&&/^\/[^/]+\/(story|wireStory)\//i.test(p)) || (domainMatch(h,'cbsnews.com')&&p.startsWith('/news/')) || (domainMatch(h,'newsnationnow.com')&&/^\/(politics|world|us-news)\//.test(p));
 }
 const blockedTypes = /OpinionNewsArticle|ReviewNewsArticle|AdvertiserContentArticle|SponsoredContentArticle/i;
 const articleTypes = /^(NewsArticle|ReportageNewsArticle|Article|AnalysisNewsArticle)$/i;
@@ -352,27 +389,67 @@ function jsonRecords($) {
  $('script[type="application/ld+json"]').each((_,e)=>{try{visit(JSON.parse($(e).text()))}catch{}});
  return out;
 }
+// CNBC's publisher-rendered page state contains a premium flag for the
+// specific news article. Generic page/recommendation flags cannot establish access.
+function cnbcAccess($,url){
+ if(!domainMatch(new URL(url).hostname,'cnbc.com'))return null;
+ const target=new URL(url).pathname;
+ const states=[];
+ $('script').each((_,e)=>{
+  const script=$(e).text().trim();
+  const prefix='window.__s_data=';
+  if(!script.startsWith(prefix))return;
+  // Parse only the first JSON assignment, never execute publisher JavaScript.
+  let depth=0,inString=false,escape=false,end=-1;
+  const value=script.slice(prefix.length);
+  for(let i=0;i<value.length;i++){
+   const c=value[i];
+   if(inString){if(escape)escape=false;else if(c==='\\')escape=true;else if(c==='"')inString=false;}
+   else if(c==='"')inString=true;
+   else if(c==='{'||c==='[')depth++;
+   else if(c==='}'||c===']'){if(--depth===0){end=i+1;break;}}
+  }
+  if(end<0)return;
+  try{
+   const pending=[JSON.parse(value.slice(0,end))];
+   while(pending.length){
+    const item=pending.pop();if(!item||typeof item!=='object')continue;
+    if(item.brand==='cnbc'&&item.type==='cnbcnewsstory'&&typeof item.url==='string'){
+     try{const u=new URL(item.url);if(domainMatch(u.hostname,'cnbc.com')&&u.pathname===target&&typeof item.premium==='boolean')states.push(item.premium);}catch{}
+    }
+    for(const v of Object.values(item))if(v&&typeof v==='object')pending.push(v);
+   }
+  }catch{}
+ });
+ return states.includes(true)?'restricted':states.includes(false)?'free':null;
+}
 export function assess(html,url,status=200) {
  if(status!==200) return 'unavailable';
  const $=load(html); const hostname=new URL(url).hostname;
  const records=jsonRecords($), types=o=>[o['@type']].flat().filter(Boolean).map(String);
  const news=records.filter(o=>types(o).some(t=>articleTypes.test(t)));
+ const cnbc=cnbcAccess($,url);if(cnbc==='restricted')return 'restricted';
  if(records.some(o=>types(o).some(t=>blockedTypes.test(t))))return 'not-news';
  const restricted=o=>o.isAccessibleForFree===false||o.isAccessibleForFree==='false'||o.requiresSubscription===true||o.requiresSubscription==='true';
  if(records.some(restricted)||news.some(o=>[o.hasPart].flat().filter(Boolean).some(restricted)))return 'restricted';
  if(news.some(o=>badLabel.test(String(o.articleSection||'')))||sportsArticle($,news,url))return 'not-news';
  if(/(?:^|\/)(?:opinion|editorial|reviews?|shopping|deals|sponsored|advertorial|press-releases?|video|podcasts?|insider)(?:\/|$)/i.test(new URL(url).pathname))return 'not-news';
  if(!news.length)return 'unknown';
+ if(domainMatch(hostname,'cnbc.com')&&/(?:^|\/)(?:pro|investingclub|select|make-it)(?:\/|$)/i.test(new URL(url).pathname))return 'not-news';
  $('script,style,noscript,template,iframe,nav,footer,aside,header,[hidden],[aria-hidden="true"]').remove();
  const body=$('body').text().replace(/\s+/g,' ');
  if(gateText.test(body))return 'restricted';
  const wall=$('[class*="paywall"],[id*="paywall"],[class*="registration-wall"],[class*="subscription-wall"],[id*="registration-wall"]');
- if(wall.toArray().some(e=>$(e).text().trim().length>0 && !/no[-_ ]paywall|paywall[-_ ]free/i.test($(e).attr('class')||'')))return 'restricted';
+ // The Register labels unrelated sidebar teasers with a hide-paywall-label
+ // CSS class even on articles explicitly marked free. Ignore only those teasers.
+ const registerFree=domainMatch(hostname,'theregister.com')&&news.some(o=>o.isAccessibleForFree===true||o.isAccessibleForFree==='true');
+ const registerTeaser=e=>registerFree&&$(e).closest('.toplist-results').length>0&&($(e).hasClass('paywall-position-hidePaywallLabel')||($(e).hasClass('kicker-paywall-container')&&$(e).closest('.paywall-position-hidePaywallLabel').length>0));
+ if(wall.toArray().some(e=>$(e).text().trim().length>0 && !registerTeaser(e) && !/no[-_ ]paywall|paywall[-_ ]free/i.test($(e).attr('class')||'')))return 'restricted';
  // Use visible paragraphs rather than counting hidden data or the navigation chrome.
- const containers=$('article, [itemprop="articleBody"], main, #storytext');
+ const containers=$(domainMatch(hostname,'cnbc.com')?'article, [itemprop="articleBody"], main, #storytext, .ArticleBody-articleBody':'article, [itemprop="articleBody"], main, #storytext');
  const long=containers.toArray().map(c=>$(c).find('p').map((_,p)=>$(p).text().trim()).get().filter(t=>t.split(/\s+/).length>=12).join(' ')).sort((a,b)=>b.length-a.length)[0]||'';
  if(long.split(/\s+/).length<110)return 'unknown';
- const explicit=news.some(o=>o.isAccessibleForFree===true||o.isAccessibleForFree==='true');
+ const explicit=cnbc==='free'||news.some(o=>o.isAccessibleForFree===true||o.isAccessibleForFree==='true');
  // For approved open-web newsrooms, substantial visible reporting is affirmative evidence;
  // mixed-access publishers must also explicitly mark the article free.
  if(!explicit&&!approvedOpenRoute(new URL(url)))return 'unknown';
