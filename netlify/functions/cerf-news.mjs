@@ -853,7 +853,7 @@ function publish({time,language,checked,results},hidden){
   if(unique.has(a.url)||unique.has(title))return false;
   unique.add(a.url);unique.add(title);return true;
  }));
- const response={statusCode:200,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'public,max-age=60','Netlify-CDN-Cache-Control':'public,max-age=900,durable','Netlify-Vary':'query=category|language|exclude','X-Content-Type-Options':'nosniff'},body:JSON.stringify({language,articles,checked:time,excluded:checked.length-articles.length,sources:results.filter(r=>!hidden.has(publication(r.source)))})};
+ const response={statusCode:200,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'public,max-age=60','Netlify-CDN-Cache-Control':'public,max-age=900,durable','Netlify-Vary':'query=category|language|exclude|v','X-Content-Type-Options':'nosniff'},body:JSON.stringify({language,articles,checked:time,excluded:checked.length-articles.length,sources:results.filter(r=>!hidden.has(publication(r.source)))})};
  if(hidden.size)response.headers['Cache-Control']=response.headers['Netlify-CDN-Cache-Control']='private,no-store';
  else if(!articles.length)response.headers['Netlify-CDN-Cache-Control']='public,max-age=120';
  return response;
