@@ -719,13 +719,14 @@ async function sourceFeed([source,url,domains],category){
     const date=Date.parse(item.pubDate??item.published??item.updated??item.date);
     const labels=[item.category].flat().filter(Boolean).map(x=>typeof x==='object'?x['@_term']??x['#text']:x).join(' ');
     if(/(?:^|\/)(?:pro|premium|sponsored-content|partner-content|press-releases?|opinion|deals|reviews?)(?:\/|$)/i.test(u.pathname))return [];
-    if(!title||!allowed(u,domains)||!Number.isFinite(date)||date>Date.now()+3600000||Date.now()-date>7*86400000||badLabel.test(u.pathname+' '+labels)||(!sportCategories.has(category)&&sportsTags(item.category))||/\b(sponsored|advertorial|gear deals|press release)\b/i.test(title)||softHeadline.test(title)||categoryMismatch(title,category))return [];
+    if(!title||!allowed(u,domains)||!Number.isFinite(date)||date>Date.now()+3600000||Date.now()-date>articleMaxAge(category)||badLabel.test(u.pathname+' '+labels)||(!sportCategories.has(category)&&sportsTags(item.category))||/\b(sponsored|advertorial|gear deals|press release)\b/i.test(title)||softHeadline.test(title)||categoryMismatch(title,category))return [];
     return [{title,url:normalize(u),source,date,category,domains,feedDescription:clean(item.description??item.summary??'').slice(0,2400)}];
    }catch{return []}
   });
   return {source,items:rows,failed:false};
  }catch{return {source,items:[],failed:true}}
 }
+export function articleMaxAge(category){return ['science','health'].includes(category)?72*3600000:48*3600000;}
 // Give each publisher a fair chance to be screened, irrespective of feed volume.
 function publisher(a){if(a.source?.startsWith('PLOS '))return a.source;const host=new URL(a.url).hostname.replace(/^www\./,'');return host==='abcnews.go.com'?'abcnews.com':host.split('.').slice(-2).join('.');}
 const sourceTier=/^(?:AP via|Reuters via|BBC News|CBC News|NPR|PBS|ProPublica|ABC News|CBS News|NBC News|CNBC|The Guardian|ICIJ|KFF Health News)/i;
@@ -770,20 +771,36 @@ export function balancedCandidates(results,max=24){
  }
  return out;
 }
-const stopWords=new Set('a an and are as at be by for from has have how in into is it its of on or that the this to was were what when where which who why will with'.split(' '));
+const stopWords=new Set('a an and are as at be by for from has have how in into is it its of on or that the this to was were what when where which who why will with after amid latest live new report reports says update'.split(' '));
 function headlineTokens(title){return new Set((String(title).toLowerCase().match(/[a-z0-9]+/g)||[]).filter(w=>w.length>2&&!stopWords.has(w)));}
-function sameStory(a,b){
- const x=headlineTokens(a.title),y=headlineTokens(b.title);if(x.size<2||y.size<2)return false;
- const shared=[...x].filter(v=>y.has(v)).length;
- return shared>=2&&shared/Math.min(x.size,y.size)>=.42;
+function normalizedHeadline(title){return String(title).toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();}
+export function sameStory(a,b){
+ if(a.url&&b.url&&a.url===b.url)return true;
+ if(normalizedHeadline(a.title)===normalizedHeadline(b.title))return true;
+ if(Number.isFinite(a.date)&&Number.isFinite(b.date)&&Math.abs(a.date-b.date)>72*3600000)return false;
+ const x=headlineTokens(a.title),y=headlineTokens(b.title);if(x.size<3||y.size<3)return false;
+ const xn=[...x].filter(v=>/^\d+$/.test(v)),yn=[...y].filter(v=>/^\d+$/.test(v));
+ if(xn.length&&yn.length&&!xn.some(v=>yn.includes(v)))return false;
+ const shared=[...x].filter(v=>y.has(v)).length,overlap=shared/Math.min(x.size,y.size),jaccard=shared/(x.size+y.size-shared);
+ const sharedNumber=xn.some(v=>yn.includes(v));
+ return (sharedNumber&&shared>=3&&overlap>=.5&&jaccard>=.3)||(shared>=3&&overlap>=.7&&jaccard>=.48)||(shared>=4&&overlap>=.6&&jaccard>=.4);
+}
+export function deduplicateStories(articles){
+ const clusters=[];
+ for(const article of [...articles].sort((a,b)=>editorialScore(b)-editorialScore(a)||b.date-a.date)){
+  const cluster=clusters.find(c=>c.some(other=>sameStory(article,other)));
+  if(cluster)cluster.push(article);else clusters.push([article]);
+ }
+ return clusters.map(cluster=>{
+  const best=[...cluster].sort((a,b)=>editorialScore(b)-editorialScore(a)||b.date-a.date)[0];
+  const outlets=[...new Set(cluster.map(a=>a.publication||publisher(a)))];
+  const item={...best,priority:importance(best),corroboration:outlets.length};
+  if(outlets.length>1)item.relatedSources=outlets.filter(source=>source!==(best.publication||publisher(best))).slice(0,4);
+  return {...item,score:editorialScore(item)};
+ });
 }
 export function balancedPublish(articles){
- const signaled=articles.map(a=>{
-  const witnesses=new Set(articles.filter(b=>sameStory(a,b)).map(b=>b.publication||publisher(b)));
-  const corroboration=Math.max(1,witnesses.size);
-  const item={...a,priority:importance(a),corroboration};
-  return {...item,score:editorialScore(item)};
- }).sort((a,b)=>b.score-a.score||b.date-a.date);
+ const signaled=deduplicateStories(articles).sort((a,b)=>b.score-a.score||b.date-a.date);
  const counts=new Map(),out=[];
  for(const a of signaled){
   const pub=a.publication||publisher(a),count=counts.get(pub)||0;
@@ -806,8 +823,8 @@ export const handler=async event=>{
  const sources=feeds[cat].map(f=>f[1]==='https://www.france24.com/en/rss'
    ? [f[0],'https://www.france24.com/'+language+'/rss',f[2]] : f);
  const results=await Promise.all(sources.map(f=>sourceFeed(f,cat)));
- const candidates=balancedCandidates(results,24);
- const checked=await Promise.all(candidates.map(async a=>{
+ const candidates=balancedCandidates(results,48);
+ const check=async a=>{
   try{
    const p=await fetchText(a.url,a.domains),url=normalize(new URL(p.url)),evidence={};
    if(assess(p.html,url,200,a.category,evidence)!=='screened'||evidence.language!==language)return null;
@@ -819,7 +836,12 @@ export const handler=async event=>{
    }catch{}
    return {title:a.title,url,publication:publication(a.source),source:creditedSource(p.html,a.source),date:a.date,category:a.category,language,...(summary?{summary}:{})};
   }catch{return null}
- }));
+ };
+ // Most desks finish after the first 24 destination checks. If access or
+ // language screening leaves a desk thin, check a second balanced batch rather
+ // than filling the page with old stories.
+ let checked=await Promise.all(candidates.slice(0,24).map(check));
+ if(checked.filter(Boolean).length<6&&candidates.length>24)checked.push(...await Promise.all(candidates.slice(24,48).map(check)));
  const batch={time:Date.now(),language,checked,results:results.map(r=>({source:r.source,state:r.failed?'unavailable':'retrieved'}))};
  if(checked.some(Boolean))cache.set(key,batch);
  return publish(batch,hidden);

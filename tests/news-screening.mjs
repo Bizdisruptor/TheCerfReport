@@ -11,10 +11,13 @@ assert.equal(assess(good.replace('word '.repeat(180),'short'),url),'unknown');
 assert.equal(assess(good.replace('NewsArticle','OpinionNewsArticle'),url),'not-news');
 assert.equal((await handler({queryStringParameters:{category:'invalid'}})).statusCode,400);
 console.log('9 screening/API fixtures passed');
-import {balancedCandidates,balancedPublish,categoryMismatch,creditedSource,importance} from '../netlify/functions/cerf-news.mjs';
+import {articleMaxAge,balancedCandidates,balancedPublish,categoryMismatch,creditedSource,deduplicateStories,importance,sameStory} from '../netlify/functions/cerf-news.mjs';
 const rows=[...Array.from({length:8},(_,i)=>({url:'https://www.npr.org/'+i,title:'NPR '+i,date:100-i,source:'NPR'})),...Array.from({length:4},(_,i)=>({url:'https://www.cbsnews.com/'+i,title:'CBS '+i,date:70-i,source:'CBS'})),...Array.from({length:4},(_,i)=>({url:'https://abcnews.com/'+i,title:'ABC '+i,date:60-i,source:'ABC'}))];
 assert.equal(new Set(balancedCandidates([{items:rows}],3).map(a=>a.source)).size,3);
 assert.equal(balancedPublish(rows).filter(a=>a.source==='NPR').length,3);
+const broadRows=Array.from({length:8},(_,source)=>Array.from({length:8},(_,i)=>({url:'https://source'+source+'.com/'+i,title:'Story '+source+' '+i,date:100-i,source:'Source '+source}))).flat();
+assert.equal(balancedCandidates([{items:broadRows}],48).length,48);
+assert.equal(new Set(balancedCandidates([{items:broadRows}],48).map(a=>a.source)).size,8);
 assert.equal(creditedSource(good.replace('"@type":"NewsArticle"','"@type":"NewsArticle","author":[{"name":"Reporter Associated Press"}]'),'ABC News'),'AP via ABC News');
 assert.equal(creditedSource(good,'ABC News'),'ABC News');
 console.log('5 publisher diversity and attribution fixtures passed');
@@ -35,6 +38,29 @@ const ranked=balancedPublish([
 assert.equal(ranked[0].source,'BBC News');
 assert.ok(ranked[0].score>ranked[1].score);
 console.log('6 significance-ranking fixtures passed');
+
+const now=Date.now(),duplicateCoverage=[
+ {url:'https://bbc.com/micron',title:'Micron revenue jumps 298% year over year',date:now,publication:'BBC News',source:'BBC News',category:'business'},
+ {url:'https://cnbc.com/micron',title:'Micron posts 298% annual revenue increase',date:now-60000,publication:'CNBC',source:'CNBC',category:'finance'}
+];
+assert.equal(sameStory(duplicateCoverage[0],duplicateCoverage[1]),true);
+assert.equal(deduplicateStories(duplicateCoverage).length,1);
+assert.equal(deduplicateStories(duplicateCoverage)[0].corroboration,2);
+assert.equal(balancedPublish(duplicateCoverage).length,1);
+assert.equal(sameStory(
+ {title:'Supreme Court rules on abortion case',date:now},
+ {title:'Supreme Court hears voting rights case',date:now}
+),false);
+assert.equal(sameStory(
+ {title:'Company cuts 200 jobs after merger',date:now},
+ {title:'Company cuts 500 jobs after merger',date:now}
+),false);
+console.log('6 duplicate-story fixtures passed');
+assert.equal(articleMaxAge('finance'),48*3600000);
+assert.equal(articleMaxAge('political'),48*3600000);
+assert.equal(articleMaxAge('science'),72*3600000);
+assert.equal(articleMaxAge('health'),72*3600000);
+console.log('4 freshness-window fixtures passed');
 
 // A politics section is not sufficient evidence that its AP wire story is political.
 const misfiledSports=good.replace('"@type":"NewsArticle"','"@type":"NewsArticle","articleSection":"Politics","keywords":"Sports, Athlete injuries, NFL football, Football","author":[{"name":"GREG BEACHAM AP sports writer"}]');

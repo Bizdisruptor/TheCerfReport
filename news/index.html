@@ -237,8 +237,16 @@ function story(a){
  button.onclick=()=>{const open=panel.hidden;if(open)openSummaries.add(a.url);else openSummaries.delete(a.url);setOpen(open)};
  meta.append(button);n.append(panel);return n;
 }
-function titleWords(t){return new Set(t.toLowerCase().match(/[a-z0-9]+/g)||[])}
-function nearDuplicate(a,b){const x=titleWords(a),y=titleWords(b);if(x.size<7||y.size<7)return false;const shared=[...x].filter(v=>y.has(v)).length;return shared/(x.size+y.size-shared)>=.85}
+const duplicateStop=new Set('a an and are as at be by for from has have how in into is it its of on or that the this to was were what when where which who why will with after amid latest live new report reports says update'.split(' '));
+function titleWords(t){return new Set((t.toLowerCase().match(/[a-z0-9]+/g)||[]).filter(w=>w.length>2&&!duplicateStop.has(w)))}
+function nearDuplicate(a,b){
+ if(a.url===b.url||a.title.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()===b.title.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim())return true;
+ if(Math.abs(a.date-b.date)>72*3600000)return false;
+ const x=titleWords(a.title),y=titleWords(b.title);if(x.size<3||y.size<3)return false;
+ const xn=[...x].filter(v=>/^\d+$/.test(v)),yn=[...y].filter(v=>/^\d+$/.test(v));if(xn.length&&yn.length&&!xn.some(v=>yn.includes(v)))return false;
+ const shared=[...x].filter(v=>y.has(v)).length,overlap=shared/Math.min(x.size,y.size),jaccard=shared/(x.size+y.size-shared),sharedNumber=xn.some(v=>yn.includes(v));
+ return (sharedNumber&&shared>=3&&overlap>=.5&&jaccard>=.3)||(shared>=3&&overlap>=.7&&jaccard>=.48)||(shared>=4&&overlap>=.6&&jaccard>=.4);
+}
 function storyRank(a){return Number.isFinite(a.score)?a.score:(a.priority||0)*20+Math.max(0,12-(Date.now()-a.date)/3600000)}
 function curated(all){
  const ranked=[...all].filter(a=>Date.now()-a.date<48*3600000).sort((a,b)=>storyRank(b)-storyRank(a)||b.date-a.date);
@@ -252,9 +260,11 @@ function curated(all){
  return selected;
 }
 function render(){
- const q=$('search').value.toLowerCase().trim(),seen=new Set(),titles=[],sections=[],all=[];
- for(const k of keys){const d=data[k];const list=(d?.articles||[]).filter(a=>valid(a)&&(a.title+' '+a.source).toLowerCase().includes(q)).filter(a=>{const t=a.title.toLowerCase().replace(/\W/g,'');if(seen.has(t)||seen.has(a.url)||titles.some(x=>nearDuplicate(x,a.title)))return false;seen.add(t);seen.add(a.url);titles.push(a.title);return true});all.push(...list);sections.push({k,d,list})}
- all.sort((a,b)=>storyRank(b)-storyRank(a)||b.date-a.date);
+ const q=$('search').value.toLowerCase().trim(),sections=[],candidates=[];
+ for(const k of keys){const d=data[k];for(const a of d?.articles||[])if(valid(a)&&(a.title+' '+a.source).toLowerCase().includes(q))candidates.push(a)}
+ candidates.sort((a,b)=>storyRank(b)-storyRank(a)||b.date-a.date);
+ const all=[];for(const a of candidates){const match=all.find(other=>nearDuplicate(a,other));if(match){const outlets=new Set([match.publication,a.publication,...(match.relatedSources||[]),...(a.relatedSources||[])]);match.corroboration=outlets.size;match.relatedSources=[...outlets].filter(source=>source!==match.publication).slice(0,4)}else all.push({...a})}
+ for(const k of keys){const d=data[k],list=all.filter(a=>a.category===k);sections.push({k,d,list})}
  const picks=!q&&keys.length>1?curated(all):[],lead=picks[0]||null,featured=new Set(picks.map(a=>a.url));
  $('lead').replaceChildren();$('lead').hidden=!lead;if(lead)$('lead').append(node('small','TOP STORY'),story(lead));
  $('top-list').replaceChildren();for(const a of picks.slice(1))$('top-list').append(story(a));$('top-stories').hidden=picks.length<2;

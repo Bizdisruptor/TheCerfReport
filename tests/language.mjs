@@ -39,7 +39,7 @@ test('English feed with same-title Spanish and English destinations, independent
  assert.equal(JSON.parse(restored.body).articles[0].publication,'NPR');
 });
 test('Markets puts consequential results ahead of routine newer updates',()=>{
- const rows=[1,3,2,4].map(date=>({date,category:'finance',title:date===1?'Record earnings surge':'Update',url:'https://'+(date===2?'abcnews.com':'npr.org')+'/'+date}));
+ const rows=[1,3,2,4].map(date=>({date,category:'finance',title:date===1?'Record earnings surge':'Routine market update '+date,url:'https://'+(date===2?'abcnews.com':'npr.org')+'/'+date}));
  assert.deepEqual(balancedPublish(rows).map(a=>a.date),[1,4,3,2]);
 });
 test('existing guest settings remain readable but only signed-in readers can save',async()=>{
