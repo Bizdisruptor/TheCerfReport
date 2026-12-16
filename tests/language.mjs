@@ -38,9 +38,9 @@ test('English feed with same-title Spanish and English destinations, independent
  const restored=await handler({queryStringParameters:{category:'political',language:'en'}});
  assert.equal(JSON.parse(restored.body).articles[0].publication,'NPR');
 });
-test('Markets orders by date across publishers and priority levels',()=>{
+test('Markets puts consequential results ahead of routine newer updates',()=>{
  const rows=[1,3,2,4].map(date=>({date,category:'finance',title:date===1?'Record earnings surge':'Update',url:'https://'+(date===2?'abcnews.com':'npr.org')+'/'+date}));
- assert.deepEqual(balancedPublish(rows).map(a=>a.date),[4,3,2,1]);
+ assert.deepEqual(balancedPublish(rows).map(a=>a.date),[1,4,3,2]);
 });
 test('existing guest settings remain readable but only signed-in readers can save',async()=>{
  const script=readFileSync(new URL('../news/index.html',import.meta.url),'utf8').split('<script>').at(-1).split('</script>')[0];

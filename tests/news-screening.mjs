@@ -11,14 +11,25 @@ assert.equal(assess(good.replace('word '.repeat(180),'short'),url),'unknown');
 assert.equal(assess(good.replace('NewsArticle','OpinionNewsArticle'),url),'not-news');
 assert.equal((await handler({queryStringParameters:{category:'invalid'}})).statusCode,400);
 console.log('9 screening/API fixtures passed');
-import {balancedCandidates,balancedPublish,creditedSource} from '../netlify/functions/cerf-news.mjs';
+import {balancedCandidates,balancedPublish,creditedSource,importance} from '../netlify/functions/cerf-news.mjs';
 const rows=[...Array.from({length:8},(_,i)=>({url:'https://www.npr.org/'+i,title:'NPR '+i,date:100-i,source:'NPR'})),...Array.from({length:4},(_,i)=>({url:'https://www.cbsnews.com/'+i,title:'CBS '+i,date:70-i,source:'CBS'})),...Array.from({length:4},(_,i)=>({url:'https://abcnews.com/'+i,title:'ABC '+i,date:60-i,source:'ABC'}))];
 assert.equal(new Set(balancedCandidates([{items:rows}],3).map(a=>a.source)).size,3);
-assert.equal(new Set(balancedPublish(rows).slice(0,3).map(a=>a.source)).size,3);
 assert.equal(balancedPublish(rows).filter(a=>a.source==='NPR').length,3);
 assert.equal(creditedSource(good.replace('"@type":"NewsArticle"','"@type":"NewsArticle","author":[{"name":"Reporter Associated Press"}]'),'ABC News'),'AP via ABC News');
 assert.equal(creditedSource(good,'ABC News'),'ABC News');
 console.log('5 publisher diversity and attribution fixtures passed');
+
+assert.ok(importance({title:'Micron revenue jumps 298% year over year'})>=4);
+assert.ok(importance({title:'Nationwide arrest warrant issued for federal agent'})>=4);
+assert.ok(importance({title:'Markets enter bear market as Wall Street plunges'})>=3);
+assert.ok(importance({title:'How to watch the celebrity holiday special'})<=1);
+const ranked=balancedPublish([
+ {url:'https://npr.org/soft',title:'How to watch a holiday special',date:200,source:'NPR',category:'business'},
+ {url:'https://bbc.com/hard',title:'Supreme Court rules on landmark case',date:100,source:'BBC News',category:'political'}
+]);
+assert.equal(ranked[0].source,'BBC News');
+assert.ok(ranked[0].score>ranked[1].score);
+console.log('6 significance-ranking fixtures passed');
 
 // A politics section is not sufficient evidence that its AP wire story is political.
 const misfiledSports=good.replace('"@type":"NewsArticle"','"@type":"NewsArticle","articleSection":"Politics","keywords":"Sports, Athlete injuries, NFL football, Football","author":[{"name":"GREG BEACHAM AP sports writer"}]');

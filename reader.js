@@ -1,5 +1,6 @@
 import {getUser, login, signup, logout, handleAuthCallback, updateUser,
-        requestPasswordRecovery, refreshSession} from '@netlify/identity';
+        requestPasswordRecovery, refreshSession, onAuthChange} from '@netlify/identity';
+import {persistIdentitySession} from './identity-session.js';
 
 // The existing news script owns the guest preferences and category rendering.
 const el = id => document.getElementById(id);
@@ -19,6 +20,16 @@ async function profile(user) {
   if (data.id !== user.id) throw Error();
   return data;
 }
+
+// Netlify's browser cookies are session cookies by default. Mobile Safari can
+// discard them when it suspends or closes a tab even though the refresh token
+// remains in first-party storage. Keep both first-party cookies for 30 days;
+// Identity still validates and rotates the tokens normally.
+onAuthChange(event => {
+  if (event === 'login' || event === 'token_refresh' || event === 'user_updated') {
+    persistIdentitySession();
+  }
+});
 
 async function connect(user) {
   form.reset();
@@ -69,7 +80,9 @@ form.onsubmit = event => {
       message('Check '+email.value.trim()+' for “Verify your email for thecerfreport.com” from no-reply@netlify.com. Open the link to activate your feed. If you don’t see it, check Spam. Already confirmed? Sign in.');
       return;
     }
-    await connect(await login(email.value.trim(), password.value));
+    const user = await login(email.value.trim(), password.value);
+    persistIdentitySession();
+    await connect(user);
     el('source-settings').open = true;
     el('source-settings').scrollIntoView({block:'nearest'});
   }, mode==='login' ? 'Unable to sign in. Check your email and password. If you just registered, open the confirmation email first. You can also use Forgot password?' : 'Could not complete that request. Check your details and try again.');
@@ -117,6 +130,7 @@ run(async () => {
     let result;
     try { result = await handleAuthCallback(); }
     finally { history.replaceState(null, '', location.pathname); }
+    persistIdentitySession();
     if (result.type === 'recovery') {
       el('account-actions').hidden=el('switch-account').hidden=true;
       el('guest').querySelector('strong').textContent='Reset your password';

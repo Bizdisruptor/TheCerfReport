@@ -390,10 +390,12 @@ function publication(name){
    ({'ABC Sports':'ABC News','CBS Sports':'CBS News'})[name] || name;
 }
 feeds.finance.push(["CNBC Top News","https://www.cnbc.com/id/100003114/device/rss/rss.html",["cnbc.com"]]);
+feeds.political.push(["BBC News", "https://feeds.bbci.co.uk/news/world/us_and_canada/rss.xml", ["bbc.com", "bbc.co.uk"]]);
 feeds.political.push(
  ["Roll Call", "https://rollcall.com/feed/", ["rollcall.com"]]
 );
 feeds.world.push(
+ ["BBC News", "https://feeds.bbci.co.uk/news/world/rss.xml", ["bbc.com", "bbc.co.uk"]],
  ["The Guardian", "https://www.theguardian.com/world/rss", ["theguardian.com"]],
  ["Deutsche Welle", "https://rss.dw.com/xml/rss-en-world", ["dw.com"]],
  ["CBC News", "https://www.cbc.ca/webfeed/rss/rss-world", ["cbc.ca"]],
@@ -402,21 +404,25 @@ feeds.world.push(
  ["RTÉ News", "https://www.rte.ie/feeds/rss/?index=/news/", ["rte.ie"]]
 );
 feeds.business.push(
+ ["BBC News", "https://feeds.bbci.co.uk/news/business/rss.xml", ["bbc.com", "bbc.co.uk"]],
  ["Supply Chain Dive", "https://www.supplychaindive.com/feeds/news/", ["supplychaindive.com"]],
  ["Retail Dive", "https://www.retaildive.com/feeds/news/", ["retaildive.com"]],
  ["Banking Dive", "https://www.bankingdive.com/feeds/news/", ["bankingdive.com"]]
 );
 feeds.technology.push(
+ ["BBC News", "https://feeds.bbci.co.uk/news/technology/rss.xml", ["bbc.com", "bbc.co.uk"]],
  ["BleepingComputer", "https://www.bleepingcomputer.com/feed/", ["bleepingcomputer.com"]],
  ["Engadget", "https://www.engadget.com/rss.xml", ["engadget.com"]],
  ["9to5Mac", "https://9to5mac.com/feed/", ["9to5mac.com"]]
 );
 feeds.science.push(
+ ["BBC News", "https://feeds.bbci.co.uk/news/science_and_environment/rss.xml", ["bbc.com", "bbc.co.uk"]],
  ["Quanta Magazine", "https://www.quantamagazine.org/feed/", ["quantamagazine.org"]],
  ["Smithsonian Magazine", "https://www.smithsonianmag.com/rss/science-nature/", ["smithsonianmag.com"]],
  ["Mongabay", "https://news.mongabay.com/feed/", ["news.mongabay.com"]]
 );
 feeds.health.push(
+ ["BBC News", "https://feeds.bbci.co.uk/news/health/rss.xml", ["bbc.com", "bbc.co.uk"]],
  ["NPR Health", "https://feeds.npr.org/1128/rss.xml", ["npr.org"]],
  ["KFF Health News", "https://kffhealthnews.org/feed/", ["kffhealthnews.org"]]
 );
@@ -431,7 +437,7 @@ const catalog=[...new Set(Object.values(feeds).flat().map(([name])=>publication(
 const sportCategories=new Set(["sports","mountain_biking","snowboarding"]);
 const parser = new XMLParser({ignoreAttributes:false,processEntities:false,parseTagValue:false,removeNSPrefix:true});
 const cache = new Map();
-const OPEN = new Set(['npr.org','pbs.org','propublica.org','aljazeera.com','france24.com','icij.org','calmatters.org','restofworld.org','kffhealthnews.org','semiengineering.com']);
+const OPEN = new Set(['npr.org','pbs.org','propublica.org','aljazeera.com','france24.com','icij.org','calmatters.org','restofworld.org','kffhealthnews.org','semiengineering.com','bbc.com','bbc.co.uk']);
 // Open-article routes verified against anonymous article requests and ordinary reader access.
 // Only specific editorial paths with a matching canonical article are
 // eligible without a publisher-provided free flag. Gates always take priority.
@@ -712,44 +718,68 @@ async function sourceFeed([source,url,domains],category){
 }
 // Give each publisher a fair chance to be screened, irrespective of feed volume.
 function publisher(a){if(a.source?.startsWith('PLOS '))return a.source;const host=new URL(a.url).hostname.replace(/^www\./,'');return host==='abcnews.go.com'?'abcnews.com':host.split('.').slice(-2).join('.');}
+const softHeadline=/\b(?:celebrity|royal family|red carpet|dating|sex life|horoscope|gift guide|recipe|travel tips?|style trends?|best (?:shows?|movies?|products?)|what to watch|how to watch|stocks? to buy|price target)\b/i;
+const sourceTier=/^(?:AP via|Reuters via|BBC News|CBC News|NPR|PBS|ProPublica|ABC News|CBS News|NBC News|CNBC|The Guardian|ICIJ|KFF Health News)/i;
 // Editorial signals are conservative headline rules, not predictions or political scores.
 export function importance(a){
  const title=String(a.title||'');
  let p=0;
+ const percent=Math.max(0,...[...title.matchAll(/(?:^|\s)(\d{2,4}(?:\.\d+)?)%/g)].map(m=>Number(m[1])));
  if(/\b(?:earnings|quarterly results|quarterly revenue|net income|profit|revenue|sales)\b/i.test(title)&&/\b(?:reports?|beats?|misses?|surges?|jumps?|falls?|drops?|plunges?|soars?|record|doubl(?:es|ed)|tripl(?:es|ed)|growth|forecast|guidance)\b|\d+%/i.test(title))p=3;
- if(p&&/\b(?:preview|expected|expectations|ahead of|could|may|analysts? expect|forecast)\b/i.test(title))p=2;
- if(/\b(?:interest rate cut|rate hike|rate decision|inflation report|ceasefire|peace agreement|declares bankruptcy|files for bankruptcy|supreme court rules|acquires|merger|antitrust ruling|indictment|major data breach)\b/i.test(title))p=Math.max(p,3);
- if(/\b(?:investigation finds|investigation reveals|audit finds|whistleblower|sanctions|tariffs?|recalls?|clinical trial|semiconductor|chipmaker|memory chips?|earnings|guidance|acquisition|rate cut|inflation)\b/i.test(title))p=Math.max(p,2);
- if(/\b(?:what to watch|how to watch|stocks? to buy|price target|daily horoscope)\b/i.test(title))p=Math.min(p,1);
+ if(percent>=20||/\b(?:doubl(?:es|ed)|tripl(?:es|ed)|record (?:profit|revenue|loss)|billions? (?:in|of) (?:losses|revenue|profit))\b/i.test(title))p=Math.max(p,4);
+ if(p&&/\b(?:preview|expected|expectations|ahead of|could|may|analysts? expect|forecast)\b/i.test(title))p=Math.min(p,2);
+ if(/\b(?:war|invasion|military strike|airstrike|nuclear threat|ceasefire|peace agreement|troops? (?:sent|deploy|deployed)|state of emergency|mass shooting|earthquake|hurricane|wildfire|death toll|hostages? released)\b/i.test(title))p=Math.max(p,4);
+ if(/\b(?:supreme court (?:rules|blocks|allows|hears|reviews)|arrest warrant|indict(?:s|ed|ment)|charged with|resigns?|ousted|impeach(?:ed|ment)|veto|government shutdown|sanctions|trade war)\b/i.test(title))p=Math.max(p,4);
+ if(/\b(?:bear market|market correction|wall street (?:falls|slides|plunges|rallies)|dow (?:falls|drops|plunges|surges)|s&p 500|nasdaq|recession|jobs report|unemployment rate|interest rate cut|rate hike|rate decision|inflation report|declares bankruptcy|files for bankruptcy|merger|antitrust ruling|major data breach)\b/i.test(title))p=Math.max(p,3);
+ if(/\b(?:investigation finds|investigation reveals|audit finds|whistleblower|lawsuit|sues?|tariffs?|recalls?|clinical trial|fda approves?|semiconductor|chipmaker|memory chips?|earnings|guidance|acquisition|rate cut|inflation|cyberattack|data breach|layoffs?)\b/i.test(title))p=Math.max(p,2);
+ if(softHeadline.test(title))p=Math.min(p,1);
  return p;
 }
-function compare(a,b){if(a.category==='finance'&&b.category==='finance')return b.date-a.date;return importance(b)-importance(a)||b.date-a.date;}
+function editorialScore(a,now=Date.now()){
+ const age=Math.max(0,now-a.date)/3600000;
+ const freshness=age<=2?12:age<=6?9:age<=12?6:age<=24?3:0;
+ const trust=sourceTier.test(String(a.source||a.publication||''))?6:2;
+ return importance(a)*20+freshness+trust+Math.min(3,a.corroboration||1)*5-(softHeadline.test(String(a.title||''))?25:0);
+}
+function compare(a,b){return editorialScore(b)-editorialScore(a)||b.date-a.date;}
 export function balancedCandidates(results,max=24){
- // Bound destination requests in feed order. Titles and editorial scores
- // cannot suppress another candidate until its language is known.
+ // Bound destination requests while giving every publisher a chance. Within a
+ // publisher, screen consequential and recent headlines before softer items.
  const buckets=new Map();
- // Rotate desks within a publisher so its first feed cannot take every slot.
  const rows=results.flatMap(r=>r.items.map((item,index)=>({item,index})));
  for(const {item:a} of rows.sort((a,b)=>a.index-b.index)){
   const pub=publisher(a);
   if(!buckets.has(pub))buckets.set(pub,[]);
   buckets.get(pub).push(a);
  }
+ for(const bucket of buckets.values())bucket.sort(compare);
  const out=[];
  for(let i=0;i<6;i++)for(const bucket of buckets.values()){
   if(bucket[i] && out.length<max)out.push(bucket[i]);
  }
  return out;
 }
+const stopWords=new Set('a an and are as at be by for from has have how in into is it its of on or that the this to was were what when where which who why will with'.split(' '));
+function headlineTokens(title){return new Set((String(title).toLowerCase().match(/[a-z0-9]+/g)||[]).filter(w=>w.length>2&&!stopWords.has(w)));}
+function sameStory(a,b){
+ const x=headlineTokens(a.title),y=headlineTokens(b.title);if(x.size<2||y.size<2)return false;
+ const shared=[...x].filter(v=>y.has(v)).length;
+ return shared>=2&&shared/Math.min(x.size,y.size)>=.42;
+}
 export function balancedPublish(articles){
- const buckets=new Map();
- for(const a of articles.sort(compare)){
-  const pub=publisher(a);if(!buckets.has(pub))buckets.set(pub,[]);
-  if(buckets.get(pub).length<3)buckets.get(pub).push(a);
+ const signaled=articles.map(a=>{
+  const witnesses=new Set(articles.filter(b=>sameStory(a,b)).map(b=>b.publication||publisher(b)));
+  const corroboration=Math.max(1,witnesses.size);
+  const item={...a,priority:importance(a),corroboration};
+  return {...item,score:editorialScore(item)};
+ }).sort((a,b)=>b.score-a.score||b.date-a.date);
+ const counts=new Map(),out=[];
+ for(const a of signaled){
+  const pub=a.publication||publisher(a),count=counts.get(pub)||0;
+  if(count>=3)continue;
+  counts.set(pub,count+1);out.push(a);
  }
- const out=[];for(let i=0;i<3;i++)out.push(...[...buckets.values()].map(b=>b[i]).filter(Boolean).sort(compare));
- if(out[0]?.category==='finance')out.sort(compare);
- return out.slice(0,15).map(a=>({...a,priority:importance(a)}));
+ return out.slice(0,15);
 }
 export const handler=async event=>{
  if(event.httpMethod&&event.httpMethod!=='GET')return {statusCode:405,body:'Method not allowed'};
