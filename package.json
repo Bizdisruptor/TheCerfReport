@@ -4,6 +4,7 @@
   "description": "The Cerf Report — thecerfreport.com",
   "private": true,
   "dependencies": {
+    "@netlify/blobs": "^11.1.13",
     "@netlify/functions": "^2.0.0",
     "@netlify/identity": "2.0.1",
     "cheerio": "1.0.0",

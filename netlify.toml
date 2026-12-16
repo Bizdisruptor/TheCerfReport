@@ -10,6 +10,12 @@
   force = true
 
 [[redirects]]
+  from = "/news/briefs"
+  to = "/.netlify/functions/cerf-briefs"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/news"
   to = "/news/"
   status = 301
