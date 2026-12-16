@@ -362,7 +362,6 @@ feeds.business.push(earnings);
 feeds.political.push(["CalMatters","https://calmatters.org/feed/",["calmatters.org"]]);
 feeds.world.push(["ICIJ","https://www.icij.org/feed/",["icij.org"]]);
 feeds.technology.push(["Rest of World","https://restofworld.org/feed/",["restofworld.org"]],["Semiconductor Engineering","https://semiengineering.com/feed/",["semiengineering.com"]]);
-feeds.science.push(["KFF Health News","https://kffhealthnews.org/feed/",["kffhealthnews.org"]]);
 feeds.sports=[
  ["ABC Sports","https://abcnews.com/abcnews/sportsheadlines",["abcnews.com","abcnews.go.com"]],
  ["CBS Sports","https://www.cbsnews.com/latest/rss/sports",["cbsnews.com"]],
@@ -391,10 +390,12 @@ function publication(name){
 }
 feeds.finance.push(["CNBC Top News","https://www.cnbc.com/id/100003114/device/rss/rss.html",["cnbc.com"]]);
 feeds.political.push(["BBC News", "https://feeds.bbci.co.uk/news/world/us_and_canada/rss.xml", ["bbc.com", "bbc.co.uk"]]);
+feeds.political.push(["BBC News", "https://feeds.bbci.co.uk/news/rss.xml", ["bbc.com", "bbc.co.uk"]]);
 feeds.political.push(
  ["Roll Call", "https://rollcall.com/feed/", ["rollcall.com"]]
 );
 feeds.world.push(
+ ["BBC News", "https://feeds.bbci.co.uk/news/rss.xml", ["bbc.com", "bbc.co.uk"]],
  ["BBC News", "https://feeds.bbci.co.uk/news/world/rss.xml", ["bbc.com", "bbc.co.uk"]],
  ["The Guardian", "https://www.theguardian.com/world/rss", ["theguardian.com"]],
  ["Deutsche Welle", "https://rss.dw.com/xml/rss-en-world", ["dw.com"]],
@@ -470,6 +471,7 @@ function approvedOpenRoute(u){
 const blockedTypes = /OpinionNewsArticle|ReviewNewsArticle|AdvertiserContentArticle|SponsoredContentArticle/i;
 const articleTypes = /^(NewsArticle|ReportageNewsArticle|Article|AnalysisNewsArticle)$/i;
 const badLabel = /(?:^|[/\s-])(opinion|editorial|sponsored|advertorial|press-release|shopping|deals|reviews?)(?:$|[/\s-])/i;
+const softHeadline=/\b(?:celebrity|royal family|red carpet|dating|sex (?:life|with)|horoscope|gift guide|recipe|travel tips?|style trends?|best (?:shows?|movies?|products?)|what to watch|how to watch|stocks? to buy|price target)\b/i;
 // Publishers can put sports wire stories in unrelated sections. Check independent
 // topic tags and sports-desk bylines, not just the feed's declared section.
 const sportsTopic = /^(?:deportes?|fútbol|baloncesto|béisbol|sports?|athletics|(?:professional |college |high school )?(?:american )?football|(?:nfl|nba|wnba|mlb|nhl|mls)(?: football| basketball| baseball| hockey| soccer)?|basketball|baseball|ice hockey|soccer|tennis|golf|athlete injuries|sports news)$/i;
@@ -622,6 +624,14 @@ function clean(s){
  const raw=typeof s==='object'?s?.['#text']??'':s??'';
  return load(String(raw),null,false).text().replace(/\s+/g,' ').trim();
 }
+const financeSignal=/\b(?:stocks?|shares?|markets?|wall street|dow|s&p|nasdaq|bond|yield|fed(?:eral reserve)?|interest rates?|inflation|consumer prices?|gdp|economy|economic|recession|unemployment|jobs report|payrolls|earnings|revenue|profit|sales|trade|tariffs?|currency|dollar|bitcoin|crypto|401\(k\)|student loans?)\b/i;
+const healthSignal=/\b(?:fda|cancer|vaccine|disease|hospital|patient|medical|medicine|drug|clinical trial|health|brain tumou?r|weight-loss|contraceptive)\b/i;
+const policySignal=/\b(?:congress|senate|house|administration|government|law|bill|regulation|policy|funding|budget|court|campaign|election|president|governor)\b/i;
+export function categoryMismatch(title,category){
+ if(category==='finance'&&!financeSignal.test(title))return true;
+ if(category==='political'&&healthSignal.test(title)&&!policySignal.test(title))return true;
+ return false;
+}
 // A brief link preview, not a reproduction of the story. Never use articleBody,
 // paywalled text, or full RSS content. Public sharing metadata is preferred.
 const summaryBoilerplate=/\b(?:appeared first on|subscribe (?:now|today|to read)|sign up for (?:our |the )?newsletter|read more at|all rights reserved|click here to read|advertiser content|sponsored content)\b/i;
@@ -709,7 +719,7 @@ async function sourceFeed([source,url,domains],category){
     const date=Date.parse(item.pubDate??item.published??item.updated??item.date);
     const labels=[item.category].flat().filter(Boolean).map(x=>typeof x==='object'?x['@_term']??x['#text']:x).join(' ');
     if(/(?:^|\/)(?:pro|premium|sponsored-content|partner-content|press-releases?|opinion|deals|reviews?)(?:\/|$)/i.test(u.pathname))return [];
-    if(!title||!allowed(u,domains)||!Number.isFinite(date)||date>Date.now()+3600000||Date.now()-date>7*86400000||badLabel.test(u.pathname+' '+labels)||(!sportCategories.has(category)&&sportsTags(item.category))||/\b(sponsored|advertorial|gear deals|press release)\b/i.test(title))return [];
+    if(!title||!allowed(u,domains)||!Number.isFinite(date)||date>Date.now()+3600000||Date.now()-date>7*86400000||badLabel.test(u.pathname+' '+labels)||(!sportCategories.has(category)&&sportsTags(item.category))||/\b(sponsored|advertorial|gear deals|press release)\b/i.test(title)||softHeadline.test(title)||categoryMismatch(title,category))return [];
     return [{title,url:normalize(u),source,date,category,domains,feedDescription:clean(item.description??item.summary??'').slice(0,2400)}];
    }catch{return []}
   });
@@ -718,7 +728,6 @@ async function sourceFeed([source,url,domains],category){
 }
 // Give each publisher a fair chance to be screened, irrespective of feed volume.
 function publisher(a){if(a.source?.startsWith('PLOS '))return a.source;const host=new URL(a.url).hostname.replace(/^www\./,'');return host==='abcnews.go.com'?'abcnews.com':host.split('.').slice(-2).join('.');}
-const softHeadline=/\b(?:celebrity|royal family|red carpet|dating|sex life|horoscope|gift guide|recipe|travel tips?|style trends?|best (?:shows?|movies?|products?)|what to watch|how to watch|stocks? to buy|price target)\b/i;
 const sourceTier=/^(?:AP via|Reuters via|BBC News|CBC News|NPR|PBS|ProPublica|ABC News|CBS News|NBC News|CNBC|The Guardian|ICIJ|KFF Health News)/i;
 // Editorial signals are conservative headline rules, not predictions or political scores.
 export function importance(a){
@@ -729,7 +738,9 @@ export function importance(a){
  if(percent>=20||/\b(?:doubl(?:es|ed)|tripl(?:es|ed)|record (?:profit|revenue|loss)|billions? (?:in|of) (?:losses|revenue|profit))\b/i.test(title))p=Math.max(p,4);
  if(p&&/\b(?:preview|expected|expectations|ahead of|could|may|analysts? expect|forecast)\b/i.test(title))p=Math.min(p,2);
  if(/\b(?:war|invasion|military strike|airstrike|nuclear threat|ceasefire|peace agreement|troops? (?:sent|deploy|deployed)|state of emergency|mass shooting|earthquake|hurricane|wildfire|death toll|hostages? released)\b/i.test(title))p=Math.max(p,4);
- if(/\b(?:supreme court (?:rules|blocks|allows|hears|reviews)|arrest warrant|indict(?:s|ed|ment)|charged with|resigns?|ousted|impeach(?:ed|ment)|veto|government shutdown|sanctions|trade war)\b/i.test(title))p=Math.max(p,4);
+ if(/\b(?:supreme court (?:rules|blocks|allows|hears|reviews)|arrest warrant|indict(?:s|ed|ment)|charged with|ousted|impeach(?:ed|ment)|veto|government shutdown|sanctions|trade war)\b/i.test(title))p=Math.max(p,4);
+ if(/\b(?:president|prime minister|chancellor|governor|cabinet minister|zelenskyy?|putin|trump)\b.{0,55}\b(?:resigns?|steps? down)|\b(?:resigns?|steps? down)\b.{0,55}\b(?:president|prime minister|chancellor|governor|cabinet minister)\b/i.test(title))p=Math.max(p,4);
+ if(/\b(?:nvidia|micron|oracle|apple|microsoft|amazon|alphabet|meta)\b.{0,55}\b(?:shares?|stock|value|market cap)\b.{0,45}\b(?:falls?|drops?|plunges?|slides?|loses?|surges?|jumps?)\b/i.test(title))p=Math.max(p,4);
  if(/\b(?:bear market|market correction|wall street (?:falls|slides|plunges|rallies)|dow (?:falls|drops|plunges|surges)|s&p 500|nasdaq|recession|jobs report|unemployment rate|interest rate cut|rate hike|rate decision|inflation report|declares bankruptcy|files for bankruptcy|merger|antitrust ruling|major data breach)\b/i.test(title))p=Math.max(p,3);
  if(/\b(?:investigation finds|investigation reveals|audit finds|whistleblower|lawsuit|sues?|tariffs?|recalls?|clinical trial|fda approves?|semiconductor|chipmaker|memory chips?|earnings|guidance|acquisition|rate cut|inflation|cyberattack|data breach|layoffs?)\b/i.test(title))p=Math.max(p,2);
  if(softHeadline.test(title))p=Math.min(p,1);

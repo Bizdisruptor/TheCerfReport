@@ -249,7 +249,6 @@ function curated(all){
   selected.push(a);categories.set(a.category,category+1);publishers.set(a.publication,publisher+1);
  };
  for(const a of ranked)if(selected.length<8)take(a,true);
- for(const a of ranked)if(selected.length<8&&!selected.includes(a))take(a,false);
  return selected;
 }
 function render(){
