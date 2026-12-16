@@ -9,7 +9,13 @@ const password = el('reader-password');
 const email = el('reader-email');
 const form = el('account-form');
 const panel = el('preferences');
-const callback = /^#(confirmation|recovery)_token=[^&]+$/.test(location.hash);
+const accountSettings = el('account-settings');
+const callback = /^#(confirmation|recovery|email_change)_token=[^&]+$/.test(location.hash);
+
+function closeAllSettings() {
+  closeSettings();
+  message('');
+}
 
 async function profile(user) {
   const read = () => fetch('/.netlify/functions/reader', {cache:'no-store'});
@@ -83,8 +89,7 @@ form.onsubmit = event => {
     const user = await login(email.value.trim(), password.value);
     persistIdentitySession();
     await connect(user);
-    el('source-settings').open = true;
-    el('source-settings').scrollIntoView({block:'nearest'});
+    closeAllSettings();
   }, mode==='login' ? 'Unable to sign in. Check your email and password. If you just registered, open the confirmation email first. You can also use Forgot password?' : 'Could not complete that request. Check your details and try again.');
 };
 el('forgot').onclick = () => {
@@ -104,10 +109,33 @@ el('logout').onclick = () => run(async () => {
   el('member').hidden = true;
   el('reader-name').textContent = '';
   el('preferences-note').textContent = 'Register for free or sign in to save your preferences.';
+  closeAllSettings();
 }, 'Sign out failed. Please try again.');
+
+el('email-change-form').onsubmit = event => {
+  event.preventDefault();
+  const next = el('new-email').value.trim();
+  run(async () => {
+    const current = await getUser();
+    if (!current) throw Error();
+    if (next.toLowerCase() === current.email.toLowerCase()) return message('That is already your account email.');
+    await updateUser({email:next});
+    el('new-email').value = '';
+    message('Check '+next+' for the verification link. Your current email remains active until you confirm the change.');
+  }, 'The email change could not be started. Check the address and try again.');
+};
+
+el('password-reset').onclick = () => run(async () => {
+  const current = await getUser();
+  if (!current) throw Error();
+  await requestPasswordRecovery(current.email);
+  message('Password reset sent to '+current.email+'. Check your inbox and Spam.');
+}, 'The password reset email could not be sent. Please try again later.');
 
 function showAccount(register){
   if(panel.hidden)el('preferences-toggle').click();
+  for (const section of panel.querySelectorAll('details')) section.open = false;
+  accountSettings.open = true;
   el('signup').hidden=!register;
   el('login').hidden=el('forgot').hidden=register;
   password.autocomplete=register?'new-password':'current-password';
@@ -139,11 +167,12 @@ run(async () => {
       for (const id of ['login','signup','forgot']) el(id).hidden = el(id).disabled = true;
       el('recover').hidden = false;
       password.autocomplete = 'new-password';
+      accountSettings.open = true;
       message('Choose a new password with at least 10 characters.');
       return;
     }
     await connect(result.user);
-    message('Email confirmed. You’re signed in.');
+    closeAllSettings();
     return;
   }
   const user = await getUser();

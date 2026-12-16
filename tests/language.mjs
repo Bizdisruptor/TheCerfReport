@@ -59,3 +59,18 @@ test('existing guest settings remain readable but only signed-in readers can sav
  storage.set('cerf-news-language-v1','bad');
  assert.equal(boot().language,'en');
 });
+
+test('settings start closed with separate collapsed sections',()=>{
+ const html=readFileSync(new URL('../news/index.html',import.meta.url),'utf8');
+ assert.match(html,/id="preferences-toggle"[^>]*>Settings<\/button>/);
+ assert.match(html,/id="preferences" hidden/);
+ for(const id of ['news-settings','source-settings','account-settings']){
+  assert.match(html,new RegExp('<details id="'+id+'"[^>]*>'));
+  assert.doesNotMatch(html,new RegExp('<details id="'+id+'"[^>]*\\sopen(?:=|[ >])'));
+ }
+ const reader=readFileSync(new URL('../reader.js',import.meta.url),'utf8');
+ assert.doesNotMatch(reader,/source-settings'\)\.open\s*=\s*true/);
+ assert.match(reader,/closeAllSettings\(\)/);
+ assert.match(reader,/updateUser\(\{email:next\}\)/);
+ assert.match(reader,/requestPasswordRecovery\(current\.email\)/);
+});

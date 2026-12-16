@@ -43,10 +43,16 @@ h1{text-wrap:balance}
 .summary-toggle.cerf-brief{color:#9a3b25;font-weight:700}
 #lead .summary-panel{max-width:720px;margin:9px auto 0}
 /* Optional topics and the homepage's editorial identity. */
-#preferences{border:1px solid #d4c9b8;border-radius:4px;padding:16px;margin:12px 0;background:#f5f0e8;font:13px system-ui}
+#preferences{border:1px solid #d4c9b8;border-radius:4px;padding:14px 16px;margin:12px 0;background:#f5f0e8;font:13px system-ui}
 #preferences[hidden]{display:none}
 #preferences fieldset{border:0;padding:0;margin:0 0 10px}
 #preferences legend{font-weight:700;margin-bottom:9px}
+.settings-title{margin:0 0 9px;color:#172e43;font:700 15px system-ui;letter-spacing:0;text-transform:none;border:0;padding:0}
+.settings-section{margin:0;border-top:1px solid #d4c9b8;color:#292724}
+.settings-section:last-of-type{border-bottom:1px solid #d4c9b8}
+.settings-section>summary{padding:12px 4px;font-weight:700;color:#172e43;list-style-position:inside}
+.settings-section[open]>summary{color:#c8391a}
+.settings-content{padding:2px 4px 13px}
 .topic-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px 15px}
 .topic-options label{display:flex;align-items:center;gap:8px;cursor:pointer}
 .topic-options input{min-width:0;flex:none;accent-color:#c8391a;width:16px;height:16px}
@@ -70,7 +76,7 @@ footer{background:#0a0908;color:#bfb5a8;padding:32px 24px;text-align:center}
 .footer-link:hover{color:#fff}
 .footer-link.bmc{color:#d9b65a;border:1px solid #8e743c;padding:7px 12px;border-radius:3px}
 .footer-link.bmc:hover{background:#d9b65a;color:#0a0908}
-#reader{border-top:1px solid #d4c9b8;margin-top:14px;padding-top:12px}
+#reader{margin-top:2px}
 #reader input{width:100%;max-width:300px;display:block;margin:5px 0 10px;padding:9px;font:16px system-ui;border:1px solid #b8ad9d;border-radius:4px}
 #reader [hidden]{display:none}
 #reader p{line-height:1.5;margin:6px 0 10px;overflow-wrap:anywhere}
@@ -81,7 +87,6 @@ footer{background:#0a0908;color:#bfb5a8;padding:32px 24px;text-align:center}
 #account-actions[hidden],#preferences [hidden]{display:none}
 #register-open,#signup{background:#172e43;color:white;border-color:#172e43}
 #source-options{margin:12px 0;grid-template-columns:repeat(auto-fit,minmax(190px,1fr))}
-#source-settings{margin:15px 0;padding:12px 0;border-block:1px solid #d4c9b8}
 #source-settings summary{cursor:pointer;font-weight:700}
 header #account-actions{position:absolute;left:24px;top:0;min-height:44px;justify-content:center}
 header #register-open{background:#d9b65a;color:#171510;border-color:#d9b65a;font-weight:700}
@@ -94,23 +99,29 @@ header #login-open{background:transparent;color:#fff;border-color:#867b69}
 }
 #switch-account{background:transparent;border:0;padding:9px 0;color:#172e43;text-decoration:underline}
 #account-message:not(:empty){font-weight:600;padding:10px;border-left:3px solid #c8391a;background:#fff}
+#email-change-form{margin:12px 0}
+#member .preference-actions{margin-top:8px}
 #top-stories{margin:18px 0 28px}
 #top-stories>h2{font:700 12px system-ui;letter-spacing:.13em;text-transform:uppercase;color:#c8391a;border-bottom:2px solid #0f0e0d;padding:0 0 9px;margin:0}
 #top-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 28px}
 #top-list article a{font-size:18px;text-wrap:pretty;overflow-wrap:anywhere}
 .curation-note{margin:10px 0 0;color:#625e57;font:11px/1.5 system-ui}
 @media(max-width:650px){#top-list{grid-template-columns:1fr}#top-stories{margin-bottom:22px}}
-</style></head><body><header><div class="news-masthead"><div id="account-actions"><button type="button" id="register-open">Register for free</button><button type="button" id="login-open">Sign in</button></div><div class="news-brand"><h1><a href="/">The Cerf <span>Report</span></a></h1><p>News Without Barriers</p></div><a class="original-articles" href="/">Exclusive Articles &amp; Analysis <span aria-hidden="true">→</span></a></div></header><nav id="nav" aria-label="News categories"></nav><main class="wrap"><div class="tools"><input id="search" type="search" placeholder="Search headlines or publishers" aria-label="Search headlines"><button id="refresh">Refresh</button><button id="preferences-toggle" type="button" aria-expanded="false" aria-controls="preferences">My topics<span id="sources-label" hidden> · My sources</span> · Language <span id="current-language">(English only)</span></button>
+</style></head><body><header><div class="news-masthead"><div id="account-actions"><button type="button" id="register-open">Register for free</button><button type="button" id="login-open">Sign in</button></div><div class="news-brand"><h1><a href="/">The Cerf <span>Report</span></a></h1><p>News Without Barriers</p></div><a class="original-articles" href="/">Exclusive Articles &amp; Analysis <span aria-hidden="true">→</span></a></div></header><nav id="nav" aria-label="News categories"></nav><main class="wrap"><div class="tools"><input id="search" type="search" placeholder="Search headlines or publishers" aria-label="Search headlines"><button id="refresh">Refresh</button><button id="preferences-toggle" type="button" aria-expanded="false" aria-controls="preferences">Settings</button><span id="sources-label" hidden></span><span id="current-language" hidden>(English only)</span>
 
-</div><section id="preferences" hidden aria-label="News preferences">
-<label class="language-field">Article language
-<select id="language"><option value="en">English only</option><option value="es">Español</option><option value="fr">Français</option></select></label>
-<fieldset><legend>Choose your news topics</legend><div class="topic-options" id="topic-options"></div></fieldset>
-<details id="source-settings" hidden><summary>My sources</summary>
-<p>Uncheck a publication to hide its stories across all topics. Only articles that pass our screening appear.</p>
-<div id="source-options" class="topic-options"></div>
-<button type="button" id="enable-sources">Turn on all sources</button></details>
-<div class="preference-actions"><button type="button" id="preferences-save" disabled aria-describedby="preferences-note">Save preferences</button><button type="button" id="preferences-reset" disabled>Restore defaults</button><p id="preferences-note">Register for free or sign in to save your preferences.</p></div>
+</div><section id="preferences" hidden aria-label="Settings">
+<h2 class="settings-title">Settings</h2>
+<details id="news-settings" class="settings-section"><summary>News preferences</summary><div class="settings-content">
+  <label class="language-field">Article language
+  <select id="language"><option value="en">English only</option><option value="es">Español</option><option value="fr">Français</option></select></label>
+  <fieldset><legend>Choose your news topics</legend><div class="topic-options" id="topic-options"></div></fieldset>
+</div></details>
+<details id="source-settings" class="settings-section" hidden><summary>Sources</summary><div class="settings-content">
+  <p>Uncheck a publication to hide its stories across all topics. Only articles that pass our screening appear.</p>
+  <div id="source-options" class="topic-options"></div>
+  <button type="button" id="enable-sources">Turn on all sources</button>
+</div></details>
+<details id="account-settings" class="settings-section"><summary>Account &amp; security</summary><div class="settings-content">
 <div id="reader" hidden>
   <div id="guest">
     <strong>Join The Cerf Report for free</strong>
@@ -129,10 +140,16 @@ header #login-open{background:transparent;color:#fff;border-color:#867b69}
   </div>
   <div id="member" hidden>
     <p id="reader-name"></p>
-    <button id="logout" type="button">Sign out</button>
+    <form id="email-change-form" method="post">
+      <label>Change email<input id="new-email" type="email" autocomplete="email" placeholder="New email address" required></label>
+      <button id="change-email" type="submit">Send verification</button>
+    </form>
+    <div class="preference-actions"><button id="password-reset" type="button">Send password reset email</button><button id="logout" type="button">Sign out</button></div>
   </div>
   <p id="account-message" role="status"></p>
 </div>
+</div></details>
+<div class="preference-actions"><button type="button" id="preferences-save" disabled aria-describedby="preferences-note">Save preferences</button><button type="button" id="preferences-reset" disabled>Restore defaults</button><p id="preferences-note">Register for free or sign in to save your preferences.</p></div>
 </section><p id="status" class="loading" role="status">We are loading the news just for you…</p><details><summary>Source status and access policy</summary><p>We link to original publisher headlines. We check the news article page for open access and exclude pages with detected subscription barriers or uncertain access. Publishers may change access by location, account, or reading history.</p><p>AI-assisted Cerf Briefs are original, source-grounded summaries—not copies of publisher articles. They may contain errors, so the cited reporting remains linked for verification.</p><ul id="health"></ul></details><div id="lead" hidden></div><section id="top-stories" hidden aria-labelledby="top-stories-title"><h2 id="top-stories-title">What Matters Now</h2><div id="top-list"></div><p class="curation-note" id="curation-note">Ranked for consequence, recency, source quality and independent corroboration—not clicks.</p></section><div id="sections"></div><noscript>Enable JavaScript to load checked news headlines.</noscript></main><section class="about-strip" aria-label="About The Cerf Report">
   <div class="about-strip-inner">
     <div>
@@ -214,8 +231,12 @@ async function saveTopics(next,choice=$('language').value,excluded=chosenExclusi
  $('preferences-note').textContent='Saved to your account.';
  applyTopics(next,choice,excluded);return true;
 }
-$('preferences-toggle').onclick=()=>{const open=$('preferences').hidden;$('preferences').hidden=!open;$('preferences-toggle').setAttribute('aria-expanded',String(open));if(open){topicControls();sourceControls()}};
-$('preferences-save').onclick=async()=>{const next=[...$('topic-options').querySelectorAll('input:checked')].map(el=>el.value);if(!await saveTopics(next))return;if(Object.hasOwn(cats,selected)&&!next.includes(selected)){location.href='/news/';return}$('preferences').hidden=true;$('preferences-toggle').setAttribute('aria-expanded','false')};
+function closeSettings(){
+ $('preferences').hidden=true;$('preferences-toggle').setAttribute('aria-expanded','false');
+ for(const section of $('preferences').querySelectorAll('details'))section.open=false;
+}
+$('preferences-toggle').onclick=()=>{const open=$('preferences').hidden;if(open){$('preferences').hidden=false;$('preferences-toggle').setAttribute('aria-expanded','true');topicControls();sourceControls()}else closeSettings()};
+$('preferences-save').onclick=async()=>{const next=[...$('topic-options').querySelectorAll('input:checked')].map(el=>el.value);if(!await saveTopics(next))return;if(Object.hasOwn(cats,selected)&&!next.includes(selected)){location.href='/news/';return}closeSettings()};
 $('preferences-reset').onclick=async()=>{if(!await saveTopics(defaults,'en',[]))return;if(Object.hasOwn(cats,selected)&&!defaults.includes(selected))location.href='/news/'};
 nav();topicControls();
 function valid(a){try{return !hiddenSources.includes(a.publication)&&a.language===language&&new URL(a.url).protocol==='https:'&&typeof a.title==='string'&&Number.isFinite(a.date)}catch{return false}}
