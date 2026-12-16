@@ -238,14 +238,20 @@ function story(a){
  meta.append(button);n.append(panel);return n;
 }
 const duplicateStop=new Set('a an and are as at be by for from has have how in into is it its of on or that the this to was were what when where which who why will with after amid latest live new report reports says update'.split(' '));
-function titleWords(t){return new Set((t.toLowerCase().match(/[a-z0-9]+/g)||[]).filter(w=>w.length>2&&!duplicateStop.has(w)))}
+const duplicateAlias=new Map([['pow','prisoner'],['prisoners','prisoner'],['exchange','swap'],['exchanges','swap'],['swaps','swap'],['shoot','shooting'],['shoots','shooting'],['sued','sue'],['sues','sue'],['charges','charged']]);
+function titleWords(t){return new Set((t.toLowerCase().match(/[a-z0-9]+/g)||[]).map(w=>duplicateAlias.get(w)||w).filter(w=>w.length>2&&!duplicateStop.has(w)))}
+const genericNames=new Set(['supreme court','white house','united states','new york','federal reserve','wall street']);
+function titleNames(t){const words=t.match(/\b(?:[A-Z]{2,}|[A-Z][a-z]{2,})\b/g)||[],pairs=new Set();for(let i=0;i<words.length-1;i++){const pair=(words[i]+' '+words[i+1]).toLowerCase();if(!genericNames.has(pair))pairs.add(pair)}return pairs}
+const genericNameWords=new Set('supreme court white house united states new york federal reserve wall street president'.split(' '));
+function titleNameWords(t){return new Set((t.match(/\b(?:[A-Z]{2,}|[A-Z][a-z]{2,})\b/g)||[]).map(w=>w.toLowerCase()).filter(w=>!genericNameWords.has(w)))}
 function nearDuplicate(a,b){
  if(a.url===b.url||a.title.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()===b.title.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim())return true;
  if(Math.abs(a.date-b.date)>72*3600000)return false;
  const x=titleWords(a.title),y=titleWords(b.title);if(x.size<3||y.size<3)return false;
  const xn=[...x].filter(v=>/^\d+$/.test(v)),yn=[...y].filter(v=>/^\d+$/.test(v));if(xn.length&&yn.length&&!xn.some(v=>yn.includes(v)))return false;
  const shared=[...x].filter(v=>y.has(v)).length,overlap=shared/Math.min(x.size,y.size),jaccard=shared/(x.size+y.size-shared),sharedNumber=xn.some(v=>yn.includes(v));
- return (sharedNumber&&shared>=3&&overlap>=.5&&jaccard>=.3)||(shared>=3&&overlap>=.7&&jaccard>=.48)||(shared>=4&&overlap>=.6&&jaccard>=.4);
+ const an=titleNames(a.title),bn=titleNames(b.title),sharedName=[...an].some(v=>bn.has(v)),aw=titleNameWords(a.title),bw=titleNameWords(b.title),sharedNames=[...aw].filter(v=>bw.has(v)).length;
+ return ((sharedName||sharedNames>=2)&&shared>=3)||(sharedNumber&&shared>=3&&overlap>=.5&&jaccard>=.3)||(shared>=3&&overlap>=.7&&jaccard>=.48)||(shared>=5&&overlap>=.55&&jaccard>=.35)||(shared>=4&&overlap>=.6&&jaccard>=.4);
 }
 function storyRank(a){return Number.isFinite(a.score)?a.score:(a.priority||0)*20+Math.max(0,12-(Date.now()-a.date)/3600000)}
 function curated(all){

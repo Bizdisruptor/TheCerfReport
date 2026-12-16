@@ -772,7 +772,12 @@ export function balancedCandidates(results,max=24){
  return out;
 }
 const stopWords=new Set('a an and are as at be by for from has have how in into is it its of on or that the this to was were what when where which who why will with after amid latest live new report reports says update'.split(' '));
-function headlineTokens(title){return new Set((String(title).toLowerCase().match(/[a-z0-9]+/g)||[]).filter(w=>w.length>2&&!stopWords.has(w)));}
+const tokenAlias=new Map([['pow','prisoner'],['prisoners','prisoner'],['exchange','swap'],['exchanges','swap'],['swaps','swap'],['shoot','shooting'],['shoots','shooting'],['sued','sue'],['sues','sue'],['charges','charged']]);
+function headlineTokens(title){return new Set((String(title).toLowerCase().match(/[a-z0-9]+/g)||[]).map(w=>tokenAlias.get(w)||w).filter(w=>w.length>2&&!stopWords.has(w)));}
+const genericProperPairs=new Set(['supreme court','white house','united states','new york','federal reserve','wall street']);
+function properPairs(title){const words=String(title).match(/\b(?:[A-Z]{2,}|[A-Z][a-z]{2,})\b/g)||[],pairs=new Set();for(let i=0;i<words.length-1;i++){const pair=(words[i]+' '+words[i+1]).toLowerCase();if(!genericProperPairs.has(pair))pairs.add(pair)}return pairs;}
+const genericProperWords=new Set('supreme court white house united states new york federal reserve wall street president'.split(' '));
+function properWords(title){return new Set((String(title).match(/\b(?:[A-Z]{2,}|[A-Z][a-z]{2,})\b/g)||[]).map(w=>w.toLowerCase()).filter(w=>!genericProperWords.has(w)));}
 function normalizedHeadline(title){return String(title).toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();}
 export function sameStory(a,b){
  if(a.url&&b.url&&a.url===b.url)return true;
@@ -782,8 +787,10 @@ export function sameStory(a,b){
  const xn=[...x].filter(v=>/^\d+$/.test(v)),yn=[...y].filter(v=>/^\d+$/.test(v));
  if(xn.length&&yn.length&&!xn.some(v=>yn.includes(v)))return false;
  const shared=[...x].filter(v=>y.has(v)).length,overlap=shared/Math.min(x.size,y.size),jaccard=shared/(x.size+y.size-shared);
+ const xp=properPairs(a.title),yp=properPairs(b.title),sharedName=[...xp].some(v=>yp.has(v));
+ const xw=properWords(a.title),yw=properWords(b.title),sharedNames=[...xw].filter(v=>yw.has(v)).length;
  const sharedNumber=xn.some(v=>yn.includes(v));
- return (sharedNumber&&shared>=3&&overlap>=.5&&jaccard>=.3)||(shared>=3&&overlap>=.7&&jaccard>=.48)||(shared>=4&&overlap>=.6&&jaccard>=.4);
+ return ((sharedName||sharedNames>=2)&&shared>=3)||(sharedNumber&&shared>=3&&overlap>=.5&&jaccard>=.3)||(shared>=3&&overlap>=.7&&jaccard>=.48)||(shared>=5&&overlap>=.55&&jaccard>=.35)||(shared>=4&&overlap>=.6&&jaccard>=.4);
 }
 export function deduplicateStories(articles){
  const clusters=[];

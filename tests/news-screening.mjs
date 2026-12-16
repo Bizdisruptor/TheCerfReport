@@ -55,7 +55,19 @@ assert.equal(sameStory(
  {title:'Company cuts 200 jobs after merger',date:now},
  {title:'Company cuts 500 jobs after merger',date:now}
 ),false);
-console.log('6 duplicate-story fixtures passed');
+assert.equal(sameStory(
+ {title:'Officer charged with murder in death of Alex Pretti. And, takeaways from G20',date:now},
+ {title:'US immigration agent charged with murder over Alex Pretti shooting',date:now}
+),true);
+assert.equal(sameStory(
+ {title:'Trump envoys oversee war’s largest prisoner swap even as U.S. warmth with Russia dismays Ukraine',date:now},
+ {title:'Russia, Ukraine begin what is expected to be largest POW exchange of the war',date:now}
+),true);
+assert.equal(sameStory(
+ {title:'US states sue OpenAI, Anthropic and Google to stop ultrahazardous AI',date:now},
+ {title:'States sue OpenAI, Meta, Anthropic and Chinese AI giants over catastrophic risks',date:now}
+),true);
+console.log('9 duplicate-story fixtures passed');
 assert.equal(articleMaxAge('finance'),48*3600000);
 assert.equal(articleMaxAge('political'),48*3600000);
 assert.equal(articleMaxAge('science'),72*3600000);
