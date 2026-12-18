@@ -674,7 +674,7 @@ export function assess(html,url,status=200,category='political',evidence) {
   const sentences=[];
   const story=blocks[0].main.filter(t=>t.split(/\s+/).length>=6||/^(Revenue|Earnings per share):/i.test(t)).join('\n');
   for(const {segment} of new Intl.Segmenter(evidence.language||'en',{granularity:'sentence'}).segment(story.slice(0,40000))){
-   if(/(?:\b[A-Z]\.|\b(?:Dr|Mr|Mrs|Ms|Prof|Sen|Rep|Gen|Adm|Lt|Col|Capt)\.)\s*$/.test(sentences.at(-1)||'')){
+   if(/(?:\b[ap]\.m\.|\b[A-Z]\.|\b(?:Dr|Mr|Mrs|Ms|Prof|Sen|Rep|Gen|Adm|Lt|Col|Capt)\.)\s*$/.test(sentences.at(-1)||'')){
     sentences[sentences.length-1]+=segment;
    }else sentences.push(segment);
   }

@@ -55,7 +55,15 @@ export function menu(a){
   const related=[...rows,...context].filter(r=>r!==first&&overlap(first.tokens,r.tokens)<.7*Math.min(first.tokens.size,r.tokens.size)&&
    (overlap(first.tokens,r.tokens)||overlap(title,r.tokens)>=2));
   const significance=r=>r.score+(/\b(enacted|must|requires?)\b/i.test(r.text)?4:0)+(/\b(requires?|forcing|enacted|must|takes? effect|means|will affect)\b/i.test(r.text)?6:0);
-  const why=related.filter(r=>!r.open&&r.impact).sort((a,b)=>significance(b)-significance(a));
+  const legislative=/\b(?:bill|veto|legislation|statute)\b/i.test(a.title);
+  const why=related.filter(r=>{
+   if(r.open||!r.impact)return false;
+   if(!legislative)return true;
+   // A reaction to a vote, or a delay already in the headline, is not
+   // sufficient evidence of what a law does or who bears its costs.
+   if(/\b(?:argued|complained|claimed|criticized|praised|welcomed|celebrated)\b/i.test(r.text))return false;
+   return /\b(?:must|can sue|allows?|prevents?|requires?|required|funding|costs?|pays?|eligible|affect\w*|enacted|takes? effect|would (?:ban|require|allow|cut|raise|reduce)|forcing|entitled to|benefits?|prohibits?|exempts?|raises?|cuts?|extends?|authorizes?)\b/i.test(r.text);
+  }).sort((a,b)=>significance(b)-significance(a));
   if(!why.length)continue;
   // A decision, its mechanism and the affected people often occupy
   // different sentences. Keep a second non-redundant consequence.

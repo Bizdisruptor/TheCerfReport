@@ -164,3 +164,14 @@ test('specific terms connect a decision to its cost without relying on headline 
  assert.equal(make(lead).brief.why,cost);
  assert.equal(menu({...lead,context:[decision,'Coastal resorts must pay $7 million each for replacement pumps.']}),undefined);
 });
+
+test('the vote and a politician’s reaction cannot substitute for the effect of a bill',()=>{
+ const lead={...article,title:'Congress overrides presidential veto of disclosure bill',context:[
+  'The House voted 420 to 15 to override the presidential veto of the disclosure bill.',
+  'The president argued the disclosure bill would put officials at risk of a court battle.'
+ ]};
+ assert.equal(menu(lead),undefined);
+ lead.context.push('The disclosure bill requires every agency to release its records by March 15.');
+ assert.match(menu(lead).why[0],/March 15/);
+ assert.doesNotMatch(menu(lead).why[0],/argued/);
+});
