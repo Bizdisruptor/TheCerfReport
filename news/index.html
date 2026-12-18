@@ -128,7 +128,7 @@ header #signed-in,header #login-open{background:transparent;color:#fff;border-co
 #brief-guide button{background:#172e43;color:white;border:0;min-height:40px;padding-inline:20px}
 </style></head><body><header><div class="news-masthead"><button type="button" id="signed-in" hidden>Signed in</button><div id="account-actions" hidden><button type="button" id="register-open">Register for free</button><button type="button" id="login-open">Sign in</button></div><div class="news-brand"><h1><a href="/">The Cerf <span>Report</span></a></h1><p>News Without Barriers<button type="button" id="brief-help" aria-label="What is a Cerf Brief?" aria-haspopup="dialog" aria-controls="brief-guide">?</button></p></div><a class="original-articles" href="/">Exclusive Articles &amp; Analysis <span aria-hidden="true">→</span></a></div></header><dialog id="brief-guide" aria-labelledby="brief-guide-title">
 <h2 id="brief-guide-title">What is a Cerf Brief?</h2>
-<p>A Cerf Brief looks beyond the headline. It draws on reporting and original documents to explain what happened, who’s affected and how the news compares with earlier events.</p>
+<p>A Cerf Brief looks beyond the headline. It draws on passages from the story, related reporting and available original documents to explain what happened, who’s affected and how the news compares with earlier events.</p>
 <p>Some stories have only one report or a few confirmed details. When the evidence is thin, the Brief stays short and may leave questions unanswered.</p>
 <p>Follow the numbered links to check the sources. “Single report” means the Brief draws on one news outlet.</p>
 <form method="dialog"><button>Close</button></form>
@@ -265,7 +265,7 @@ $('preferences-toggle').onclick=()=>{const open=$('preferences').hidden;if(open)
 $('preferences-save').onclick=async()=>{const next=[...$('topic-options').querySelectorAll('input:checked')].map(el=>el.value);if(!await saveTopics(next))return;if(Object.hasOwn(cats,selected)&&!next.includes(selected)){location.href='/news/';return}closeSettings()};
 $('preferences-reset').onclick=async()=>{if(!await saveTopics(defaults,'en',[]))return;if(Object.hasOwn(cats,selected)&&!defaults.includes(selected))location.href='/news/'};
 nav();topicControls();
-function valid(a){try{return a.date<=Date.now()&&Date.now()-a.date<(['science','health'].includes(a.category)?72:48)*3600000&&!hiddenSources.includes(a.publication)&&a.language===language&&new URL(a.url).protocol==='https:'&&typeof a.title==='string'&&Number.isFinite(a.date)}catch{return false}}
+function valid(a){try{return a.date<=Date.now()&&Date.now()-a.date<(['science','health'].includes(a.category)?72:48)*3600000&&!hiddenSources.includes(a.publication)&&!hiddenSources.includes(a.via)&&a.language===language&&new URL(a.url).protocol==='https:'&&typeof a.title==='string'&&Number.isFinite(a.date)}catch{return false}}
 // Keep the reader's expanded summaries open through feed refreshes.
 const openSummaries=new Set();
 const briefMessages=new Map();
@@ -337,7 +337,7 @@ let summarySequence=0;
 function summaryData(a){
  const b=a.brief,reporting=b?.format==='reporting-v1';
  if(b&&Array.isArray(b.points)&&Array.isArray(b.sources)&&b.sources.length>=(reporting?1:2)&&b.sources.length<=8&&b.points.length===b.sources.length&&
-    (reporting?b.points.every(p=>['report','claim','estimate','uncertain','headline','record'].includes(p?.kind)):[0,1,2,3].every(q=>b.points.some(p=>p?.section===q)||(q===1&&b.points.some(p=>p?.label==='Warrant issued'))))&&b.points.every((point,i)=>{
+    (reporting?b.points.every(p=>['report','claim','estimate','uncertain','headline','excerpt','record'].includes(p?.kind)):[0,1,2,3].every(q=>b.points.some(p=>p?.section===q)||(q===1&&b.points.some(p=>p?.label==='Warrant issued'))))&&b.points.every((point,i)=>{
      try{
       const source=b.sources[i],url=new URL(source.url);
       return url.protocol==='https:'&&!url.username&&!url.password&&!url.port&&source.name&&source.title&&point.citation===i+1&&typeof point.text==='string'&&point.text.trim();
@@ -351,7 +351,7 @@ function summaryData(a){
 function story(a){
  const n=node('article'),l=node('a',a.title),meta=node('div');l.href=a.url;l.target='_blank';l.rel='noopener noreferrer';meta.className='story-meta';
  const confirmed=Number.isInteger(a.corroboration)&&a.corroboration>1?' · '+a.corroboration+' outlets':'';
- meta.append(node('small',a.source+' · '+new Date(a.date).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+confirmed));
+ meta.append(node('small',a.source+(a.via?' via '+a.via:'')+' · '+new Date(a.date).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+confirmed));
  n.append(l,meta);
  for(const s of [summaryData({...a,brief:null}),a.brief&&summaryData({...a,summary:null})].filter(Boolean)){
  const isBrief=s.kind==='cerf-brief',button=node('button',isBrief?'Cerf Brief':'Summary'),panel=node('div'),id='story-summary-'+(++summarySequence);
@@ -373,7 +373,7 @@ function story(a){
    return link;
   }
   if(s.reporting){
-   const labels={claim:'Allegation or claim',estimate:'Estimate or outlook',uncertain:'What remains unclear',record:'Primary record',headline:'Headline only',report:'Reported detail'};
+   const labels={claim:'Allegation or claim',estimate:'Estimate or outlook',uncertain:'What remains unclear',record:'Primary record',excerpt:'Article excerpt',headline:'Headline only',report:'Reported detail'};
    for(const point of s.points){
     const i=point.citation-1,source=s.sources[i];
     for(const detail of [point,point.context].filter(Boolean)){
@@ -465,7 +465,7 @@ function curated(all){
 // Attach Briefs before merging cross-desk duplicates. Keep the actual
 // eligible URL, so a click can only request the screened article.
 function matchBriefs(candidates,edition,hidden){
- const visible=item=>Array.isArray(item?.brief?.sources)&&!item.brief.sources.some(s=>hidden.includes(s.name));
+ const visible=item=>Array.isArray(item?.brief?.sources)&&!item.brief.sources.some(s=>hidden.includes(s.name)||hidden.includes(s.via));
  const scheduled=(edition?.items||[]).filter(visible);
  const cached=(edition?.cached||[]).filter(visible);
  const all=[];

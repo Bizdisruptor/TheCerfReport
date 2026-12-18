@@ -45,6 +45,9 @@ test('an editorial correction can be read from cache without changing source ide
   title:"USS George H.W. Bush's deployment extended amid Iran war",publication:'CBS News',
   context:["Bush aircraft carrier's deployment again, after already spending more than eight months at sea, multiple U.S. officials told CBS News."]};
  const item=reportingBrief(lead,[lead],[],now);
+ assert.equal(readerItem(item,[],now).brief.points[0].text,lead.context[0]);
+ // A legacy entry from before story-only extraction still receives its correction.
+ delete item.brief.bodyBased;
  const corrected=readerItem(item,[],now);
  assert.match(corrected.brief.points[0].text,/three times/);
  assert.match(corrected.brief.points[0].context.text,/six to seven months/);
@@ -52,4 +55,33 @@ test('an editorial correction can be read from cache without changing source ide
  assert.ok(validBrief(corrected,[],now));
  assert.equal(item.brief.points[0].text,lead.context[0]);
  assert.equal(readerItem(item,['CBS News'],now),undefined);
+});
+
+test('scheduled and on-demand evidence comes from the story, even when the preview scores higher',async()=>{
+ const {buildCandidates}=await import('../netlify/functions/refresh-briefs.mjs');
+ const detail='Pine closed its oldest factory in March and moved production to Ohio.';
+ const preview='Pine reported $900 billion in revenue and expects to double its earnings.';
+ const lead={...article,summary:{text:preview},context:[detail],screenedAt:now};
+ const [candidate]=buildCandidates([lead],now);
+ assert.equal(candidate.evidence[0].description,detail);
+ assert.deepEqual(candidate.evidence[0].context,[]);
+ const result=reportingBrief(lead,[lead],[],now);
+ assert.equal(result.brief.points[0].text,detail);
+ assert.ok(!JSON.stringify(result).includes(preview));
+ const limited={...lead,context:[],bodyPreview:'Pine moved its production line to Ohio after negotiations with local officials…'};
+ const [point]=reportingBrief(limited,[limited],[],now).brief.points;
+ assert.equal(point.kind,'excerpt');
+ assert.equal(point.text,limited.bodyPreview);
+});
+
+test('the article body wins over unrelated text in a larger page container',()=>{
+ const sentence='Pine closed its oldest factory in March and moved production to Ohio.';
+ const extra='Another company reported record revenue after firing its president last week.';
+ const page='<script type="application/ld+json">{"@type":"NewsArticle","isAccessibleForFree":true}</script>'+
+  '<main><article>'+
+  ('<p>'+sentence+'</p>').repeat(10)+'</article>'+('<p>'+extra+'</p>').repeat(20)+'</main>';
+ const evidence={};
+ assert.equal(assess(page,article.url,200,'finance',evidence),'screened');
+ assert.ok(evidence.context.includes(sentence));
+ assert.ok(!evidence.context.includes(extra));
 });

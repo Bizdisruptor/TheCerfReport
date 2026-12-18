@@ -5,8 +5,8 @@ import {serveNews as handler,balancedPublish,sameStory,fresh} from '../netlify/f
 import {generateBriefs} from '../netlify/functions/refresh-briefs.mjs';
 import {refresh} from '../netlify/functions/refresh-news.mjs';
 const now=Date.now(),hour=3600000;
-const article={date:now-1000,language:'en',category:'world',title:'Trade talks end',source:'AP via NPR',publication:'NPR',url:'https://npr.org/a',context:['The delegations did not authorize a new proposal to expand border access.'],summary:{kind:'publisher',text:'The two delegations ended talks on Monday.'}};
-const extra={...article,publication:'BBC',source:'BBC',url:'https://bbc.com/b',summary:{text:'The delegations did not authorize a new proposal to expand border access.'}};
+const article={date:now-1000,language:'en',category:'world',title:'Trade talks end',source:'AP via NPR',publication:'NPR',url:'https://npr.org/a',context:['The two delegations ended talks on Monday.'],summary:{kind:'publisher',text:'The two delegations ended talks on Monday.'}};
+const extra={...article,context:['The delegations did not authorize a new proposal to expand border access.'],publication:'BBC',source:'BBC',url:'https://bbc.com/b',summary:{text:'The delegations did not authorize a new proposal to expand border access.'}};
 const brief={points:[{label:'What happened',text:article.summary.text,citation:1},{label:'What happens next',text:extra.summary.text,citation:2}],
  sources:[article,extra].map(a=>({name:a.publication,origin:a.publication,url:a.url,title:a.title,date:a.date,category:a.category}))};
 const record={name:'Labor Department',origin:'Labor Department',primary:true,title:'Labor statistics',url:'https://www.bls.gov/news.release/empsit.htm',date:now-18*24*hour,checkedAt:now,text:'An original document provides additional evidence and context for this event.',label:'Official data'};
@@ -36,7 +36,7 @@ test('briefs verify a confirmed account before reading, expire and are never pub
 test('desk reads fail closed without network calls and suppress expired articles and internal evidence',async t=>{
  const spy=t.mock.method(globalThis,'fetch',()=>{throw Error()});
  for(const old of [null,{time:now-2*hour}])assert.equal((await handler({},async()=>old)).statusCode,503);
- const r=await handler({},async()=>({time:now,checked:[article,{...article,date:now-48*hour,url:'https://npr.org/b'}],results:[]}));
+ const r=await handler({},async()=>({time:now,checked:[{...article,bodyPreview:'border access',context:['border access']},{...article,date:now-48*hour,url:'https://npr.org/b'}],results:[]}));
  assert.equal(JSON.parse(r.body).articles.length,1);
  assert.doesNotMatch(r.body,/border access/);
  assert.equal(spy.mock.callCount(),0);

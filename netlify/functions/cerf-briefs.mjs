@@ -77,12 +77,12 @@ export async function serveBriefs(request,read,options={}){
   if(post&&limit)return reply({reason:limit},429);
   const articles=store?await deskArticles(store,now):[];
   if(!post){
-   const eligible=[...new Set(articles.filter(a=>!hiddenSources.includes(a.publication||a.source)&&
+   const eligible=[...new Set(articles.filter(a=>!hiddenSources.includes(a.publication||a.source)&&!hiddenSources.includes(a.via)&&
     !finished.some(item=>item.url===a.url)).map(a=>a.url))];
    return reply({generatedAt:items.length?state.generatedAt:0,items:items.map(visible).filter(Boolean).map(publicItem),
     cached:cached.map(visible).filter(Boolean).map(publicItem),eligible,limit});
   }
-  const lead=articles.find(a=>a.url===url&&!hiddenSources.includes(a.publication||a.source));
+  const lead=articles.find(a=>a.url===url&&!hiddenSources.includes(a.publication||a.source)&&!hiddenSources.includes(a.via));
   if(!lead)return respond();
   const {item,reason}=await generateArticle(lead,articles,now,options);
   if(reason)return reply({reason},reason==='pending'?202:429);

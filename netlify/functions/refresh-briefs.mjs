@@ -9,12 +9,6 @@ import { importance, sameStory, fresh, originOf, desks } from './cerf-news.mjs';
 const categories=desks;
 const safeText=(value,max)=>typeof value==='string'?value.replace(/\s+/g,' ').trim().slice(0,max):'';
 
-function summaryText(article){
- const summary=article?.summary;
- if(summary?.kind==='editorial'&&Array.isArray(summary.items))return summary.items.join(' ');
- return typeof summary?.text==='string'?summary.text:'';
-}
-
 function rank(article,now=Date.now()){
  const age=Math.max(0,now-article.date)/3600000;
  return (Number.isFinite(article.score)?article.score:importance(article)*20)+Math.max(0,12-age/2)+Math.min(3,article.corroboration||1)*4;
@@ -40,16 +34,17 @@ function significance(text){
  return [/\d/.test(text)?2:1,'Additional reporting'];
 }
 export function rankedPassages(article){
- const summary=summaryText(article).trim();
- const first=summary.match(/^(.+?[.!?])\s+(?:And,|Also,|Meanwhile,)/)?.[1];
  const title=termsOf(article.title);
- return [...new Set([first,summary,...(article.context||[])])].filter(complete).flatMap(text=>{
+ // The headline helps rank and cluster stories. Only screened body text
+ // can supply a passage, even if the feed preview scores higher.
+ return [...new Set(article.context||[])].filter(complete).flatMap((text,index)=>{
+  if(text===article.title)return [];
   if(/(?:legal (?:and|or) reputational|could have (?:significant |far-reaching )?implications|remains to be seen|time will tell|raises (?:serious )?questions|^it |^they |^this (?:is|was) |^he |^she )/i.test(text))return [];
   const words=[...termsOf(text)],shared=words.filter(t=>title.has(t)).length;
   const [priority,label]=significance(text);
   const newNumber=(text.match(/\d[\d,.]*/g)||[]).some(n=>!article.title.includes(n));
   if(words.length-shared<2&&!newNumber)return [];
-  if(!shared&&label!=='Custody status'&&text!==summary&&text!==first)return [];
+  if(!shared&&label!=='Custody status'&&index>1)return [];
   if(!newNumber&&sameStory({title:article.title},{title:text})&&words.length-shared<4)return [];
   const score=priority+Math.min(shared,2)+(newNumber?2:0);
   return [{text,label,score}];
@@ -64,7 +59,7 @@ function hearingMatch(a,b){
  if(!record||!a.clues?.entities||!b.clues?.entities||record!==indexedLinks(b)[0])return false;
  const committee=article=>{
   if(!/\b(?:hearing|testimony|testifies|testified|senators?|export laws)\b/i.test(article.title))return;
-  const text=[article.title,summaryText(article),...(article.context||[])].join(' ');
+  const text=[article.title,...(article.context||[])].join(' ');
   return text.match(/\b(?:Senate|House) (?:[A-Z][a-z]+ ){1,3}Committee\b/)?.[0];
  };
  const panel=committee(a);
@@ -94,7 +89,7 @@ export function buildCandidates(articles,now=Date.now(),everyLead=false){
    const name=safeText(article.publication||article.source,80),key=originOf(article);
    if(!name||seen.has(key)||links.has(article.url)||evidence.some(e=>e.publisher===name||e.description===opening.text))continue;
    seen.add(key);links.add(article.url);
-   evidence.push({disputes:article.clues?.disputes,origin:key,date:article.date,category:article.category,context:rest.map(p=>p.text),publisher:name,title:safeText(article.title,220),description:opening.text,label:opening.label,url:article.url});
+   evidence.push({...(article.via?{via:article.via}:{}),disputes:article.clues?.disputes,origin:key,date:article.date,category:article.category,context:rest.map(p=>p.text),publisher:name,title:safeText(article.title,220),description:opening.text,label:opening.label,url:article.url});
   }
   const hints=group.map(a=>a.clues).filter(Boolean);
   const clues={links:[...new Set(hints.flatMap(h=>h.links))],entities:[...new Set(hints.flatMap(h=>h.entities))]};
@@ -161,7 +156,7 @@ export function validateEditorial(raw,candidates,now=Date.now()){
   if(categoryCount>=2||publisherCount>=2)continue;
   categoriesSeen.set(candidate.category,categoryCount+1);publishersSeen.set(candidate.publication,publisherCount+1);
   const {url,title,date,category}=candidate;
-  const sources=cited.map(e=>({name:e.publisher,origin:e.origin,title:e.title,url:e.url,date:e.date,category:e.category}));
+  const sources=cited.map(e=>({name:e.publisher,...(e.via?{via:e.via}:{}),origin:e.origin,title:e.title,url:e.url,date:e.date,category:e.category}));
   for(const i of selected){
    const r=candidate.records[i];
    if(sources.some(s=>s.url===r.url||s.name===r.name))continue;
@@ -197,13 +192,14 @@ export async function screened(read,now,languages=['en']){
 }
 
 export function demandCandidates(articles,now,hidden){
- const visible=articles.filter(a=>!hidden.includes(a.publication||a.source));
+ const visible=articles.filter(a=>!hidden.includes(a.publication||a.source)&&!hidden.includes(a.via));
  const pool=buildCandidates(visible,now,true).filter(c=>c.evidence[0]?.url===c.url&&additions(c).length);
  // A single newsroom can also link directly to a primary source.
  const covered=new Set(pool.map(c=>c.url));
  for(const a of visible){
   if(covered.has(a.url))continue;
-  const description=rankedPassages(a)[0]?.text||a.title;
+  const description=rankedPassages(a)[0]?.text;
+  if(!description)continue;
   pool.push({url:a.url,title:a.title,clues:a.clues||{},evidence:[{url:a.url,description,context:[]}]});
   covered.add(a.url);
  }

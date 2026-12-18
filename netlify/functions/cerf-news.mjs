@@ -435,7 +435,24 @@ feeds.farming.push(
  ["AGDAILY", "https://www.agdaily.com/feed/", ["agdaily.com"]],
  ["Farm Progress", "https://www.farmprogress.com/rss.xml", ["farmprogress.com"]]
 );
-const catalog=[...new Set(Object.values(feeds).flat().map(([name])=>publication(name)))].sort();
+// Techmeme curates links. Its RSS permalink and commentary are not reporting
+// evidence. Follow only the attributed story on a known publisher domain.
+const techmemeOutlets=[
+ ...Object.values(feeds).flat().map(([name,,domains])=>[publication(name),domains]),
+ ['The Verge',['theverge.com']],['Reuters',['reuters.com']],['Bloomberg',['bloomberg.com']],
+ ['WIRED',['wired.com']],['The Information',['theinformation.com']],['The SF Standard',['sfstandard.com']],
+ ['Search Engine Roundtable',['seroundtable.com']],['DealStreetAsia',['dealstreetasia.com']]
+];
+feeds.technology.push(['Techmeme','https://www.techmeme.com/feed.xml',['techmeme.com']]);
+function techmemeLink(item){
+ const $=load(String(item.description||''),null,false);
+ const link=$('b a[href]').first();
+ const u=new URL(link.attr('href'));
+ const outlet=techmemeOutlets.find(([,domains])=>allowed(u,domains));
+ if(!outlet||u.pathname==='/')return;
+ return {url:u,title:link.text().replace(/\s+/g,' ').trim(),name:outlet[0],domains:outlet[1]};
+}
+const catalog=[...new Set(['Techmeme',...techmemeOutlets.map(([name])=>name)])].sort();
 const sportCategories=new Set(["sports","mountain_biking","snowboarding"]);
 const parser = new XMLParser({ignoreAttributes:false,processEntities:false,parseTagValue:false,removeNSPrefix:true});
 export const desks=Object.keys(feeds);
@@ -610,7 +627,15 @@ export function assess(html,url,status=200,category='political',evidence) {
  // Use visible paragraphs rather than counting hidden data or the navigation chrome.
  const containers=plos?$('#artText > .section').parent():$(domainMatch(hostname,'cnbc.com')?'article, [itemprop="articleBody"], main, #storytext, .ArticleBody-articleBody':'article, [itemprop="articleBody"], main, #storytext');
  if(plos)containers.children(':not(.section)').remove();
- const long=containers.toArray().map(c=>$(c).find('p').map((_,p)=>$(p).text().trim()).get().filter(t=>t.split(/\s+/).length>=12).join(' ')).sort((a,b)=>b.length-a.length)[0]||'';
+ // Prefer a dedicated story container over a larger main column with
+ // recommendations or unrelated stories. Keep the substantial-text check.
+ const blocks=containers.toArray().map(c=>{
+  const paragraphs=$(c).find('p').map((_,p)=>$(p).text().replace(/\s+/g,' ').trim()).get();
+  const body=paragraphs.filter(t=>t.split(/\s+/).length>=12).join(' ');
+  const priority=$(c).is('[itemprop="articleBody"],#storytext,.ArticleBody-articleBody')?2:$(c).is('article')?1:0;
+  return {body,priority,paragraphs};
+ }).filter(b=>b.body.split(/\s+/).length>=110).sort((a,b)=>b.priority-a.priority||b.body.length-a.body.length);
+ const long=blocks[0]?.body||'';
  if(long.split(/\s+/).length<110)return 'unknown';
  const explicit=cnbc==='free'||news.some(o=>flag(o.isAccessibleForFree,'true'))||
    (hostname==='www.bleepingcomputer.com'&&tier==='free'&&new URL(url).pathname.startsWith('/news/'));
@@ -624,13 +649,22 @@ export function assess(html,url,status=200,category='political',evidence) {
   // ICU sometimes splits names at initials ("George H.W. Bush").
   // Merge before applying the word limit so neither fragment can be ranked.
   const sentences=[];
-  for(const {segment} of new Intl.Segmenter('en',{granularity:'sentence'}).segment(long.slice(0,12000))){
+  const story=blocks[0].paragraphs.filter(t=>t.split(/\s+/).length>=6).join('\n');
+  for(const {segment} of new Intl.Segmenter(evidence.language||'en',{granularity:'sentence'}).segment(story.slice(0,40000))){
    if(/(?:\b[A-Z]\.|\b(?:Dr|Mr|Mrs|Ms|Prof|Sen|Rep|Gen|Adm|Lt|Col|Capt)\.)\s*$/.test(sentences.at(-1)||'')){
     sentences[sentences.length-1]+=segment;
    }else sentences.push(segment);
   }
+  // An article with only long sentences can still supply an explicitly
+  // shortened passage. Never use this excerpt as a complete claim.
+  const lead=sentences.map(s=>s.trim()).find(t=>t.split(/\s+/).length>25&&!/subscribe|newsletter|sign up|click here|read more|advertisement/i.test(t));
+  const preview=lead||blocks[0].paragraphs.find(t=>t.split(/\s+/).length>=12&&!summaryBoilerplate.test(t));
+  if(preview){
+   const short=preview.split(/\s+/).slice(0,25).join(' ').slice(0,290);
+   evidence.bodyPreview=short+(short.length<preview.length?'…':'');
+  }
   evidence.context=sentences
-   .map(x=>x.trim()).filter(t=>/^[A-Z0-9].*[.!?]$/.test(t)&&!/[\[\]{}]/.test(t)&&t.length>=55&&t.split(/\s+/).length<=25&&!/subscribe|newsletter|sign up|click here|read more|advertisement/i.test(t)).slice(0,36);
+   .map(x=>x.trim()).filter(t=>/^[\p{Lu}0-9¿¡].*[.!?]$/u.test(t)&&!/[\[\]{}]/.test(t)&&t.length>=30&&t.split(/\s+/).length<=25&&!/subscribe|newsletter|sign up|click here|read more|advertisement/i.test(t)).slice(0,80);
  }
  return 'screened';
 }
@@ -736,14 +770,19 @@ async function sourceFeed([source,url,domains],category,requests){
   if(!d.rss?.channel&&!d.feed&&!d.RDF)throw Error('Invalid feed');
   const rows=[items].flat().slice(0,40).flatMap(item=>{
    try{
-    const title=clean(item.title), link=[item.link].flat().find(x=>typeof x==='string'||x?.['@_rel']==='alternate'||(!x?.['@_rel']&&x?.['@_href']));
+    const link=[item.link].flat().find(x=>typeof x==='string'||x?.['@_rel']==='alternate'||(!x?.['@_rel']&&x?.['@_href']));
     const href=typeof link==='string'?link:link?.['@_href']??link?.['#text'];
     const u=new URL(href,source==='Harvard Business Review'?'https://hbr.org':undefined);
+    const via=source==='Techmeme';
+    const original=via&&allowed(u,domains)?techmemeLink(item):null;
+    if(via&&!original)return [];
+    const title=original?original.title:clean(item.title);
+    const target=original?original.url:u,hosts=original?original.domains:domains;
     const date=Date.parse(item.pubDate??item.published??item.updated??item.date);
     const labels=[item.category].flat().filter(Boolean).map(x=>typeof x==='object'?x['@_term']??x['#text']:x).join(' ');
-    if(/(?:^|\/)(?:pro|premium|sponsored-content|partner-content|press-releases?|opinion|deals|reviews?)(?:\/|$)/i.test(u.pathname))return [];
-    if(!title||!allowed(u,domains)||!Number.isFinite(date)||date>Date.now()||Date.now()-date>articleMaxAge(category)||badLabel.test(u.pathname+' '+labels)||(!sportCategories.has(category)&&sportsTags(item.category))||/\b(sponsored|advertorial|gear deals|press release)\b/i.test(title)||softHeadline.test(title)||categoryMismatch(title,category))return [];
-    return [{title,url:normalize(u),source,date,category,domains,feedDescription:clean(item.description??item.summary??'').slice(0,2400)}];
+    if(/(?:^|\/)(?:pro|premium|sponsored-content|partner-content|press-releases?|opinion|deals|reviews?)(?:\/|$)/i.test(target.pathname))return [];
+    if(!title||!allowed(target,hosts)||!Number.isFinite(date)||date>Date.now()||Date.now()-date>articleMaxAge(category)||badLabel.test(target.pathname+' '+labels)||(!sportCategories.has(category)&&sportsTags(item.category))||/\b(sponsored|advertorial|gear deals|press release)\b/i.test(title)||softHeadline.test(title)||categoryMismatch(title,category))return [];
+    return [{title,url:normalize(target),source:original?.name||source,date,category,domains:hosts,...(via?{via:source}:{}),feedDescription:via?'':clean(item.description??item.summary??'').slice(0,2400)}];
    }catch{return []}
   });
   return {source,items:rows,failed:false};
@@ -781,7 +820,8 @@ export function balancedCandidates(results,max=24){
  // Bound destination requests while giving every publisher a chance. Within a
  // publisher, screen consequential and recent headlines before softer items.
  const buckets=new Map();
- const rows=results.flatMap(r=>r.items.map((item,index)=>({item,index})));
+ const direct=new Set(results.flatMap(r=>r.items.filter(a=>!a.via).map(a=>a.url)));
+ const rows=results.flatMap(r=>r.items.filter(a=>!a.via||!direct.has(a.url)).map((item,index)=>({item,index})));
  for(const {item:a} of rows.sort((a,b)=>a.index-b.index)){
   const pub=publisher(a);
   if(!buckets.has(pub))buckets.set(pub,[]);
@@ -848,7 +888,13 @@ export async function collectFeeds(cat,requests=new Map()){
 export function briefCandidate(source,category){
  if(!source||source.primary||source.category!==category||!fresh(source))return;
  const feed=feeds[category]?.find(([name])=>publication(name)===source.name);
- if(!feed)return;
+ if(source.via==='Techmeme'){
+  if(category!=='technology'||!URL.canParse(source.url))return;
+  const outlet=techmemeOutlets.find(([name,domains])=>name===source.name&&allowed(new URL(source.url),domains));
+  if(outlet)return {url:source.url,title:source.title,source:source.name,date:source.date,category,domains:outlet[1],via:source.via};
+  return;
+ }
+ if(!feed||feed[0]==='Techmeme')return;
  try{
   if(allowed(new URL(source.url),feed[2]))return {url:source.url,title:source.title,source:feed[0],date:source.date,category,domains:feed[2]};
  }catch{}
@@ -858,13 +904,25 @@ export async function screen(a){
   try{
    const p=await fetchText(a.url,a.domains),url=normalize(new URL(p.url)),evidence={};
    if(assess(p.html,url,200,a.category,evidence)!=='screened'||!['en','es','fr'].includes(evidence.language))return null;
+   // Every new desk entry needs usable story text for the reader Brief.
+   if(!evidence.bodyPreview&&!evidence.context.length)return null;
    const language=evidence.language;let summary;
+   let {title,date}=a;
+   if(a.via==='Techmeme'){
+    const $=load(p.html);
+    const original=clean($('meta[property="og:title"]').attr('content')||$('article h1, main h1, h1').first().text());
+    const published=Date.parse($('meta[property="article:published_time"]').attr('content')||jsonRecords($).find(r=>r.datePublished)?.datePublished);
+    if(!original||badLabel.test(original)||softHeadline.test(original)||categoryMismatch(original,a.category))return null;
+    if(Number.isFinite(published))date=published;
+    if(!fresh({date,category:a.category}))return null;
+    title=original;
+   }
    try{
-    const preview=articleSummary(p.html,url,a.title,a.feedDescription);
+    const preview=articleSummary(p.html,url,title,a.feedDescription);
     if(preview?.kind==='editorial' ? language==='en' :
        preview?.text && detectText(preview.text,.035)===language)summary=preview;
    }catch{}
-   return {clues:evidence.clues,context:evidence.context,screenedAt:Date.now(),inputUrl:a.url,title:a.title,url,publication:publication(a.source),source:creditedSource(p.html,a.source),date:a.date,category:a.category,language,...(summary?{summary}:{})};
+   return {clues:evidence.clues,context:evidence.context,bodyPreview:evidence.bodyPreview,screenedAt:Date.now(),inputUrl:a.url,title,url,...(a.via?{via:a.via}:{}),publication:publication(a.source),source:creditedSource(p.html,a.source),date,category:a.category,language,...(summary?{summary}:{})};
   }catch{return null}
  };
 
@@ -897,7 +955,7 @@ export default async function news(request){
 function publish({time,language,checked,results},hidden){
  checked=checked.filter(a=>a&&fresh(a)&&a.language===language);
 
- const articles=balancedPublish(checked.filter(a=>!hidden.has(a.publication)).sort(compare).map(({inputUrl,screenedAt,context,clues,...a})=>a));
+ const articles=balancedPublish(checked.filter(a=>!hidden.has(a.publication)&&!hidden.has(a.via)).sort(compare).map(({inputUrl,screenedAt,context,bodyPreview,clues,...a})=>a));
  const ttl=Math.max(0,Math.min(120,Math.floor((time+3600000-Date.now())/1000),...articles.map(a=>Math.floor((a.date+articleMaxAge(a.category)-Date.now())/1000))));
  const response={statusCode:200,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'public,max-age='+Math.min(60,ttl),'Netlify-CDN-Cache-Control':'public,max-age='+ttl+',durable','Netlify-Vary':'query=category|language|exclude','X-Content-Type-Options':'nosniff'},body:JSON.stringify({language,articles,checked:time,excluded:checked.length-articles.length,sources:results.filter(r=>!hidden.has(publication(r.source)))})};
  if(hidden.size)response.headers['Cache-Control']=response.headers['Netlify-CDN-Cache-Control']='private,no-store';

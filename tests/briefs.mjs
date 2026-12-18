@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {buildCandidates,validateEditorial as validate} from '../netlify/functions/refresh-briefs.mjs';
 
-const now=Date.now(),article=(title,url,publication,category,summary='')=>({title,url,publication,source:publication,category,date:now-60000,language:'en',score:60,summary:{kind:'publisher',text:summary}});
+const now=Date.now(),article=(title,url,publication,category,summary='')=>({title,url,publication,source:publication,category,date:now-60000,language:'en',score:60,context:[summary],summary:{kind:'publisher',text:summary}});
 
 const record={name:'Federal Register',title:'Transit rule',url:'https://www.govinfo.gov/content/pkg/FR-2026-11-25/html/2026-23999.htm',date:now,checkedAt:now,label:'Rule',text:'This mock public record documents the effective date of a rule.'};
 function validateEditorial(raw,candidates){
@@ -38,7 +38,7 @@ test('AI output is bounded, source-linked and rejects invented IDs',()=>{
 test('repetition is rejected, independent reporting can supply a new detail',()=>{
  const a=article('City transit plan approved','https://npr.org/t','NPR','world','The city announced a transit plan for commuters.');
  a.context=[a.summary.text,'Several officials spoke at the gathering.','The city will begin overnight transit service for airport workers next month.'];
- const b={...a,context:[],publication:'BBC',source:'BBC',url:'https://bbc.com/t',summary:{text:'Transit officials confirmed six additional trains for downtown commuters.'}};
+ const b={...a,context:['Transit officials confirmed six additional trains for downtown commuters.'],publication:'BBC',source:'BBC',url:'https://bbc.com/t',summary:{text:'Transit officials confirmed six additional trains for downtown commuters.'}};
  const select=rows=>validateEditorial({items:[{id:'c0',records:[0],details:[0]}]},buildCandidates(rows,now));
  assert.equal(select([a]).length,0);
  assert.equal(select([{...a,source:'AP via NPR'},{...b,source:'AP via BBC'}]).length,0);
@@ -52,8 +52,8 @@ test('broken academic citation fragments and made-up indexes cannot become conte
  a.context=['5,6] Transit expansion requires several thousand additional bus drivers.'];
  const c=buildCandidates([a,{...a,source:'Daily',publication:'Daily',url:'https://daily.example/t',summary:{text:a.context[0]}}],now);
  assert.equal(validateEditorial({items:[{id:'c0',records:[0],details:[0]}]},c).length,0);
- a.context=['Transit expansion will begin next month in several downtown neighborhoods.'];
- const supporting={...a,source:'Local News',publication:'Local News',url:'https://local.example/a',summary:{text:a.context[0]}};
+ a.context=['Transit expansion will begin next month in several downtown neighborhoods.',a.summary.text];
+ const supporting={...a,context:['Transit expansion will begin next month in several downtown neighborhoods.'],source:'Local News',publication:'Local News',url:'https://local.example/a',summary:{text:a.context[0]}};
  const updated=buildCandidates([a,supporting],now);
  assert.equal(validateEditorial({items:[{id:'c0',records:[0],details:[99]}]},updated).length,0);
  assert.match(validateEditorial({items:[{id:'c0',records:[0],details:[0]}]},updated)[0].brief.points[1].label,/What happens next/);
@@ -105,7 +105,7 @@ test('different angles on a verified hearing corroborate without grouping unrela
  const a={...article('Lutnick defends chip exports at Senate Banking Committee hearing','https://npr.org/a','NPR','business','The license allowed Nvidia to sell advanced chips to several new buyers.'),clues};
  const b={...article('Lutnick testimony leaves senators frustrated','https://nbcnews.com/b','NBC','finance','Lutnick told the Senate Banking Committee that customs officials blocked several shipments.'),clues};
  assert.equal(buildCandidates([a,b],now,true).length,2);
- for(const other of [{...b,clues:{...clues,exports:false}},{...b,summary:{text:'Lutnick told the House Rules Committee that customs officials blocked several shipments.'}},{...b,date:now-40*3600000}]){
+ for(const other of [{...b,clues:{...clues,exports:false}},{...b,context:['Lutnick told the House Rules Committee that customs officials blocked several shipments.']},{...b,date:now-40*3600000}]){
   assert.equal(buildCandidates([a,other],now,true).length,0);
  }
 });

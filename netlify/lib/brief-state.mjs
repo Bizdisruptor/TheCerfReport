@@ -11,11 +11,11 @@ export function validBrief(item,hidden,now){
  if(!Array.isArray(sources)||!fresh(item,now)||!sources.length||sources.length>8||
     !Array.isArray(points)||points.length!==sources.length||sources[0]?.url!==item.url||sources[0]?.primary)return false;
  if(reporting){
-  if(sources[0].title!==item.title||points.some(p=>!['report','claim','estimate','uncertain','headline','record'].includes(p?.kind)))return false;
+  if(sources[0].title!==item.title||points.some(p=>!['report','claim','estimate','uncertain','headline','excerpt','record'].includes(p?.kind)))return false;
  }else if(!completeAnswers(points,sources)||sources.filter(s=>s&&!s.primary).length<2||!sources.some(s=>s?.primary))return false;
  const origins=new Set(),links=new Set();
  return sources.every((s,i)=>{
-  if(!s?.origin||!s.name||!s.title||hidden.includes(s.name)||(s.primary?!validRecord({...s,text:points[i]?.text},now):!fresh(s,now))||origins.has(s.origin)||links.has(s.url))return false;
+  if(!s?.origin||!s.name||!s.title||hidden.includes(s.name)||hidden.includes(s.via)||(s.primary?!validRecord({...s,text:points[i]?.text},now):!fresh(s,now))||origins.has(s.origin)||links.has(s.url))return false;
   try{const url=new URL(s.url);if(url.protocol!=='https:'||url.username||url.password||url.port)return false}catch{return false}
   origins.add(s.origin);links.add(s.url);
   const detail=points[i]?.context;

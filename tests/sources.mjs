@@ -40,3 +40,33 @@ test('new sources are individually selectable and access flags override public p
   assert.notEqual(assess(page+extra,link),'screened');
  assert.equal(assess(page,link+'unrelated/'),'unknown');
 });
+
+test('Techmeme discovers original stories without becoming a second reporting source',async t=>{
+ const {collectFeeds,screen}=await import('../netlify/functions/cerf-news.mjs');
+ const {reportingBrief,readerItem}=await import('../netlify/lib/reporting-brief.mjs');
+ const now=Date.now(),url='https://www.bbc.com/news/articles/example';
+ const item=link=>'<item><link>https://www.techmeme.com/261218/p13</link><pubDate>'+new Date(now-1000).toUTCString()+
+  '</pubDate><description><![CDATA[<b><a href="'+link+'">Aggregator headline about energy prices</a></b> Feed commentary]]></description></item>';
+ const rss='<rss><channel>'+item(url)+item('https://unknown.example/story')+item('http://www.bbc.com/insecure')+'</channel></rss>';
+ const title='Energy prices fall as new projects enter service';
+ const text='Energy prices fell by ten percent last month after new projects started producing power.';
+ const page='<html lang="en"><script type="application/ld+json">{"@type":"NewsArticle","isAccessibleForFree":true}</script>'+
+  '<article><h1>'+title+'</h1>'+'<p>'+text+'</p><p>The government announced a new plan to improve the supply of electricity in the city and officials said the changes will take effect next year. The first plants will open between the downtown station and the hospital, where workers have been asking for better service for several years. A public meeting will be held on Thursday to discuss how the new lines will connect with the railway. Residents who cannot attend can send their comments to the council by mail or through its website. The mayor said the budget would also cover repairs to the roads near the schools and the construction of two new shelters for passengers waiting in the rain.</p>'+'</article></html>';
+ t.mock.method(globalThis,'fetch',async link=>new Response(String(link)===url?page:String(link)==='https://www.techmeme.com/feed.xml'?rss:'<rss><channel><title>Empty</title></channel></rss>'));
+ const feed=(await collectFeeds('technology')).find(r=>r.source==='Techmeme');
+ assert.equal(feed.items.length,1);
+ const lead=await screen(feed.items[0]);
+ assert.equal(lead.title,title);
+ assert.equal(lead.url,url);
+ assert.equal(lead.publication,'BBC News');
+ assert.equal(lead.via,'Techmeme');
+ const result=reportingBrief(lead,[lead],[],Date.now());
+ assert.equal(result.brief.points[0].text,text);
+ assert.equal(result.brief.sources[0].name,'BBC News');
+ assert.equal(readerItem(result,['Techmeme'],Date.now()),undefined);
+ assert.equal(readerItem(result,['BBC News'],Date.now()),undefined);
+ for(const exclude of ['Techmeme','BBC News']){
+  const response=await handler({queryStringParameters:{category:'technology',exclude}},async()=>({time:now,checked:[lead],results:[feed]}));
+  assert.equal(JSON.parse(response.body).articles.length,0);
+ }
+});

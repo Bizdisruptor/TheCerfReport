@@ -16,7 +16,7 @@ const corrections=new Map([
 
 export function correctedBrief(item){
  const correction=corrections.get(item.url);
- if(!correction||item.title!==correction.title||item.brief.format!=='reporting-v1'||item.brief.sources.length!==1)return item;
+ if(item.brief.bodyBased||!correction||item.title!==correction.title||item.brief.format!=='reporting-v1'||item.brief.sources.length!==1)return item;
  const point={kind:'report',citation:1,text:correction.text,context:correction.context};
  return {...item,brief:{...item.brief,points:[point]}};
 }

@@ -25,7 +25,7 @@ test('dated primary record matches topic, shared cache avoids repeat requests',a
 });
 test('no evidence means no paid call or publication',async()=>{
  let calls=0;
- const read=async()=>({time:now,checked:[{url:'https://a.example/',publication:'A',title:'City approves transit plan',summary:{text:'The city will begin transit service in several new districts next month.'}},{url:'https://b.example/',publication:'B',title:'City approves transit plan',summary:{text:'The transit authority approved six additional routes serving nearby schools.'}}].map(a=>({...a,category:'world',language:'en',date:now-1000}))});
+ const read=async()=>({time:now,checked:[{url:'https://a.example/',publication:'A',title:'City approves transit plan',summary:{text:'The city will begin transit service in several new districts next month.'}},{url:'https://b.example/',publication:'B',title:'City approves transit plan',summary:{text:'The transit authority approved six additional routes serving nearby schools.'}}].map(a=>({...a,context:[a.summary.text],category:'world',language:'en',date:now-1000}))});
  const result=await generateBriefs({now,read,apiKey:'mock',discover:async rows=>{assert.ok(rows.length>0)},fetchImpl:async()=>{calls++}});
  assert.equal(result,null);assert.equal(calls,0);
  const c={id:'c0',...row(),records:[]};

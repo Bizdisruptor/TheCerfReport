@@ -5,7 +5,7 @@ import {validRecord} from './records.mjs';
 import {validBrief} from './brief-state.mjs';
 
 export function screenedLead(a,hidden,now){
- if(!fresh(a,now)||!a.title?.trim()||!(a.publication||a.source)||hidden.includes(a.publication||a.source))return false;
+ if(!fresh(a,now)||!a.title?.trim()||!(a.publication||a.source)||hidden.includes(a.publication||a.source)||hidden.includes(a.via))return false;
  try{
   const u=new URL(a.url);
   return u.protocol==='https:'&&!u.username&&!u.password&&!u.port;
@@ -22,13 +22,10 @@ function kind(text){
 // Use only short excerpts already screened by the newsroom. Prefer a
 // concrete detail beyond the Summary. Never complete a truncated quote.
 function excerpt(a){
- const summary=a.summary?.text;
- const passages=rankedPassages(a);
- const detail=passages.find(p=>p.text!==summary&&p.text!==a.title);
- const text=detail?.text||passages[0]?.text||a.summary?.items?.find(t=>t&&t.length<=280)||
-  (summary&&!/…$|\.\.\.$/.test(summary)&&summary.split(/\s+/).length<=25?summary:null)||
-  a.context?.find(t=>t.length<=300&&t.split(/\s+/).length<=25&&/[.!?]$/.test(t)&&
+ const text=rankedPassages(a)[0]?.text||
+  a.context?.find(t=>t!==a.title&&t.length<=300&&t.split(/\s+/).length<=25&&/[.!?]$/.test(t)&&
    !/^(?:it|they|this|he|she|we)\b|\.\.\.|…|subscribe|read more/i.test(t));
+ if(!text&&a.bodyPreview)return {kind:'excerpt',text:a.bodyPreview};
  if(!text||text===a.title)return {kind:'headline',text:a.title};
  return {kind:kind(text),text};
 }
@@ -54,13 +51,12 @@ function singleReport(a,first){
   const type=role(text);
   const weight={outcome:6,comparison:4,cause:4,detail:0,outlook:-6}[type];
   const measured=/\b(?:\d+|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:times|hours?|days?|weeks?|months?|years?)\b/i.test(text);
-  return {text,type,rank:score+weight+(measured?3:0)+(text===a.summary?.text?0:2)};
- }).filter(p=>p.text!==a.title&&(!a.summary?.text||p.text===a.summary.text||distinct(p.text,a.summary.text)))
+  return {text,type,rank:score+weight+(measured?3:0)};
+ })
  .sort((l,r)=>r.rank-l.rank);
  if(!options.length)return first;
  const lead=options[0];
- const second=options.slice(1).find(p=>p.type!==lead.type&&(p.type!=='detail'||lead.text===a.summary?.text)&&
-  p.text!==a.summary?.text&&distinct(p.text,lead.text));
+ const second=options.slice(1).find(p=>p.type!==lead.type&&p.type!=='detail'&&distinct(p.text,lead.text));
  const point={text:lead.text,kind:kind(lead.text),citation:1};
  if(second)point.context={kind:kind(second.text),text:second.text};
  return point;
@@ -79,8 +75,8 @@ export function reportingBrief(lead,articles,records,now){
   if(sources.length>=4)break;
   if(a!==lead&&(a.url===url||a.language!==language||!sameStory(lead,a)))continue;
   const point=excerpt(a);
-  if(a!==lead&&point.kind==='headline')continue;
-  add({name:a.publication||a.source,origin:originOf(a),url:a.url,title:a.title,date:a.date,category:a.category},point);
+  if(a!==lead&&['excerpt','headline'].includes(point.kind))continue;
+  add({...(a.via?{via:a.via}:{}),name:a.publication||a.source,origin:originOf(a),url:a.url,title:a.title,date:a.date,category:a.category},point);
  }
  // A comparison needs both filings. Never publish half of a pair.
  for(const r of records){
@@ -99,7 +95,7 @@ export function reportingBrief(lead,articles,records,now){
   if(sources.length-start!==group.length){sources.length=start;points.length=start}
  }
  if(sources.length===1)points[0]=singleReport(lead,points[0]);
- const item={url,title,date,category,language,brief:{format:'reporting-v1',points,sources}};
+ const item={url,title,date,category,language,brief:{format:'reporting-v1',bodyBased:points[0].kind!=='headline',points,sources}};
  if(!validBrief(item,[],now))throw Error('Invalid reporting Brief');
  return item;
 }
@@ -109,8 +105,8 @@ export function reportingBrief(lead,articles,records,now){
 export function readerItem(item,hidden,now){
  if(!item||!validBrief(item,[],now))return;
  const {sources,points}=item.brief;
- if(hidden.includes(sources[0].name))return;
- if(!sources.some(s=>hidden.includes(s.name)))return correctedBrief(item);
+ if(hidden.includes(sources[0].name)||hidden.includes(sources[0].via))return;
+ if(!sources.some(s=>hidden.includes(s.name)||hidden.includes(s.via)))return correctedBrief(item);
  const lead={...sources[0],title:item.title};
  return {...item,brief:{format:'reporting-v1',sources:[lead],points:[{
   text:points[0].text,kind:points[0].kind||kind(points[0].text),citation:1
