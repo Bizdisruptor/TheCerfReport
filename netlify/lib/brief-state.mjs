@@ -7,14 +7,19 @@ export const editionKey='member-briefs-v3-en';
 const current=(time,now)=>Number.isFinite(time)&&time<=now&&now-time<12*3600000;
 export function validBrief(item,hidden,now){
  const {sources,points}=item?.brief||{};
- if(!Array.isArray(sources)||!completeAnswers(points,sources)||!fresh(item,now)||sources.length<2||sources.length>8||
-    !Array.isArray(points)||points.length!==sources.length||sources[0]?.url!==item.url)return false;
- if(sources.filter(s=>s&&!s.primary).length<2||!sources.some(s=>s?.primary)||sources[0].primary)return false;
+ const reporting=item?.brief?.format==='reporting-v1';
+ if(!Array.isArray(sources)||!fresh(item,now)||!sources.length||sources.length>8||
+    !Array.isArray(points)||points.length!==sources.length||sources[0]?.url!==item.url||sources[0]?.primary)return false;
+ if(reporting){
+  if(sources[0].title!==item.title||points.some(p=>!['report','claim','estimate','uncertain','headline','record'].includes(p?.kind)))return false;
+ }else if(!completeAnswers(points,sources)||sources.filter(s=>s&&!s.primary).length<2||!sources.some(s=>s?.primary))return false;
  const origins=new Set(),links=new Set();
  return sources.every((s,i)=>{
   if(!s?.origin||!s.name||!s.title||hidden.includes(s.name)||(s.primary?!validRecord({...s,text:points[i]?.text},now):!fresh(s,now))||origins.has(s.origin)||links.has(s.url))return false;
   try{const url=new URL(s.url);if(url.protocol!=='https:'||url.username||url.password||url.port)return false}catch{return false}
   origins.add(s.origin);links.add(s.url);
+  if(reporting&&(!!s.primary!==(points[i].kind==='record')||
+     (points[i].kind==='headline'&&points[i].text!==s.title)))return false;
   return points[i]?.citation===i+1&&typeof points[i].text==='string'&&!!points[i].text.trim();
  });
 }

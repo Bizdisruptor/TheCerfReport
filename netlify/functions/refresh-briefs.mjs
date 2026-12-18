@@ -39,7 +39,7 @@ function significance(text){
  if(/\b(?:affected|affects?|requires?|eligible|barred|must|because|allows?|prevents?|as a result|will (?:pay|lose|receive|face|need))\b/i.test(text))return [3,'Why it matters'];
  return [/\d/.test(text)?2:1,'Additional reporting'];
 }
-function rankedPassages(article){
+export function rankedPassages(article){
  const summary=summaryText(article).trim();
  const first=summary.match(/^(.+?[.!?])\s+(?:And,|Also,|Meanwhile,)/)?.[1];
  const title=termsOf(article.title);
@@ -187,21 +187,30 @@ function parseJSON(text){
 }
 
 export const briefModel=()=>process.env.CERF_AI_MODEL||'openrouter/free';
-export async function screened(read,now){
+export async function screened(read,now,languages=['en']){
  const feeds=await Promise.all(categories.map(async category=>{
   const batch=await read(category);
   if(!Number.isFinite(batch?.time)||batch.time>now||now-batch.time>=3600000)return [];
-  return batch.checked.filter(a=>a.language==='en'&&fresh(a,now));
+  return batch.checked.filter(a=>languages.includes(a?.language)&&fresh(a,now));
  }));
  return feeds.flat();
 }
 
 export function demandCandidates(articles,now,hidden){
- return buildCandidates(articles.filter(a=>!hidden.includes(a.publication||a.source)),now,true).filter(c=>{
+ const visible=articles.filter(a=>!hidden.includes(a.publication||a.source));
+ const pool=buildCandidates(visible,now,true).filter(c=>c.evidence[0]?.url===c.url&&additions(c).length);
+ // A single newsroom can also link directly to a primary source.
+ const covered=new Set(pool.map(c=>c.url));
+ for(const a of visible){
+  if(covered.has(a.url))continue;
+  const description=rankedPassages(a)[0]?.text||a.title;
+  pool.push({url:a.url,title:a.title,clues:a.clues||{},evidence:[{url:a.url,description,context:[]}]});
+  covered.add(a.url);
+ }
+ return pool.filter(c=>{
   const h=c.clues;
-  return c.evidence[0]?.url===c.url&&additions(c).length&&
-   (indexedLinks(c).length||h.links.length||(h.finance||h.regulatory)&&h.entities.length);
- }).sort((a,b)=>indexedLinks(b).length-indexedLinks(a).length);
+  return indexedLinks(c).length||h.links?.length||(h.finance||h.regulatory)&&h.entities?.length;
+ }).sort((a,b)=>indexedLinks(b).length-indexedLinks(a).length||b.evidence.length-a.evidence.length);
 
 }
 
@@ -220,12 +229,12 @@ function prepareDisputes(pool){
  }
 }
 
-// Test the exact evidence package before offering generation. No paid calls,
+// Test the exact evidence package before choosing the full four-question format. No paid calls,
 // new claims or reader-visible output are produced by this check.
 export function readyCandidates(pool,hidden,now){
  prepareDisputes(pool);
  return pool.filter(c=>{
-  if(!c.records?.length||c.records.some(r=>hidden.includes(r.name)))return false;
+  if(c.evidence.length<2||!c.records?.length||c.records.some(r=>hidden.includes(r.name)))return false;
   const details=additions(c);
   if(!details.length||Buffer.byteLength(instructions+JSON.stringify([evidenceRow(c,details)]))>4100)return false;
   const selection=sourceSelection(c,details);

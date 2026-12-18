@@ -6,7 +6,7 @@ import {screened,demandCandidates} from './refresh-briefs.mjs';
 // these results and never initiate publisher lookups or model calls on load.
 export default async function refreshEvidence(){
  const store=getStore({name:'cerf-news',consistency:'strong'}),now=Date.now();
- const articles=await screened(category=>store.get('desk-v2-'+category,{type:'json'}),now);
+ const articles=await screened(category=>store.get('desk-v2-'+category,{type:'json'}),now,['en','es','fr']);
  const pool=demandCandidates(articles,now,[]);
  if(pool.length)await research(pool,{store,now,cacheKey:demandResearchKey});
  return new Response(null,{status:204});

@@ -28,7 +28,9 @@ test('briefs verify a confirmed account before reading, expire and are never pub
  assert.equal(r.headers.get('netlify-cdn-cache-control'),'no-store');
  assert.equal((await r.json()).items.length,1);
  lookup.mock.mockImplementation(async()=>Response.json({id:'reader',confirmed_at:'2026-01-01',user_metadata:{cerf_hidden_sources:['BBC']}}));
- assert.equal((await (await serveBriefs(request,read)).json()).items.length,0);
+ const filtered=await (await serveBriefs(request,read)).json();
+ assert.deepEqual(filtered.items[0].brief.sources.map(s=>s.name),['NPR']);
+ assert.doesNotMatch(JSON.stringify(filtered),/BBC|bbc.com/);
  assert.deepEqual((await (await serveBriefs(request,async()=>({generatedAt:now-13*hour,items:[article]}))).json()).items,[]);
 });
 test('desk reads fail closed without network calls and suppress expired articles and internal evidence',async t=>{
@@ -163,8 +165,14 @@ test('reader requests share one generation and cached answers survive both limit
  assert.deepEqual((await (await request(article.url,'nf_jwt=another')).json()).item,item);
  assert.deepEqual((await (await request()).json()).cached,[item]);
  hidden=['BBC'];
+ const filtered=(await (await request(article.url)).json()).item;
+ assert.deepEqual(filtered.brief.sources.map(s=>s.name),['NPR']);
+ assert.doesNotMatch(JSON.stringify(filtered),/BBC|bbc.com/);
+ hidden=['NPR'];
  assert.equal((await request(article.url)).status,422);
  assert.deepEqual((await (await request()).json()).cached,[]);
+ hidden=[];
+ assert.deepEqual((await (await request()).json()).cached,[item]);
  assert.equal(calls,1);
 });
 
@@ -244,11 +252,11 @@ test('Generate Brief follows an existing request without reposting and opens the
  assert.equal(briefs.items.length,0);
 });
 
-test('an official link alone, incomplete answers and stale records never offer or charge for generation',async t=>{
+test('partial evidence generates a shared reporting Brief without charging the model or citing stale documents',async t=>{
  t.mock.method(globalThis,'fetch',async()=>Response.json({id:'reader',confirmed_at:'yes'}));
- const store=briefStore();
  let calls=0;
  for(const records of [[],[record],[record,{...funding,checkedAt:now-25*hour}],[record,{...funding,text:'The agency announced a plan to open the new border terminals.'}]]){
+  const store=briefStore();
   const options={store,model,apiKey:'mock',discover:async(pool,{cacheOnly})=>{
    assert.equal(cacheOnly,true);
    for(const c of pool)c.records=records;
@@ -259,11 +267,18 @@ test('an official link alone, incomplete answers and stale records never offer o
   }),store.read,options);
   const response=await send('GET');
   assert.equal(response.status,200);
-  assert.deepEqual((await response.json()).eligible,[]);
-  assert.equal((await send('POST')).status,422);
+  assert.ok((await response.json()).eligible.includes(article.url));
+  const result=await send('POST');
+  assert.equal(result.status,200);
+  const {item}=await result.json();
+  assert.equal(item.brief.format,'reporting-v1');
+  assert.equal(item.brief.sources.filter(s=>s.primary).length,records.filter(r=>now-r.checkedAt<hour).length);
+  assert.deepEqual((await (await send('GET')).json()).cached,[item]);
+  assert.deepEqual((await (await send('POST')).json()).item,item);
+  assert.equal((await store.read()).count,1);
+  assert.equal((await store.read()).spent,0);
  }
  assert.equal(calls,0);
- assert.equal(await store.read(),null);
 });
 
 test('complete screened evidence still produces a cited Brief when the model omits an answer',async t=>{
@@ -295,7 +310,7 @@ test('a story losing eligibility while open falls back to its labeled publisher 
  await ui.requestBrief(article);
  assert.equal(ui.briefMessages.has(article.url),false);
  assert.ok(ui.openSummaries.has('summary:'+article.url));
- assert.deepEqual([...briefs.eligible],[extra.url]);
+ assert.ok(briefs.unavailable.has(article.url));
  assert.equal(briefs.items.length,0);
 });
 
@@ -321,4 +336,71 @@ test('separate stories retain scheduled, cached and Generate Brief controls afte
  assert.equal(match(rows,edition,['BBC']).all.some(a=>a.brief),false);
  assert.equal(match([extra],{cached:[cache]},[]).all[0].brief,cache.brief);
  assert.equal(match([{...extra,title:'A different headline'}],{cached:[cache]},[]).all[0].brief,undefined);
+});
+
+test('all screened languages and headline-only stories get a cited Brief without invented details',async t=>{
+ t.mock.method(globalThis,'fetch',async()=>Response.json({id:'reader',confirmed_at:'yes'}));
+ const store=briefStore();
+ const checked=['en','es','fr'].map((language,i)=>({...article,language,url:'https://npr.org/'+i,
+  title:['Court hears allegations','Noticias de la ciudad','Les nouvelles du jour'][i],context:[],summary:undefined}));
+ checked.push({...article,url:'https://npr.org/old',date:now-49*hour});
+ store.get=async k=>k==='desk-v2-world'?{time:now,checked}:null;
+ const request=url=>serveBriefs(new Request('https://thecerfreport.com/news/briefs',{
+  method:url?'POST':'GET',headers:{cookie:'nf_jwt=mock','content-type':'application/json'},
+  body:url?JSON.stringify({url,title:'Fake',context:['Invented']}):undefined
+ }),store.read,{store,model,fetchImpl:assert.fail});
+ assert.deepEqual((await (await request()).json()).eligible,checked.slice(0,3).map(a=>a.url));
+ for(const a of checked.slice(0,3)){
+  const {item}=await (await request(a.url)).json();
+  assert.deepEqual(item.brief.points,[{kind:'headline',text:a.title,citation:1}]);
+  assert.equal(item.brief.sources[0].url,a.url);
+  assert.doesNotMatch(JSON.stringify(item),/Fake|Invented/);
+ }
+ assert.equal((await request(checked[3].url)).status,422);
+ assert.equal((await store.read()).count,3);
+ assert.equal((await store.read()).spent,0);
+});
+
+test('single-report Briefs retain attribution and share a single quota reservation',async t=>{
+ t.mock.method(globalThis,'fetch',async()=>Response.json({id:'reader',confirmed_at:'yes'}));
+ const store=briefStore({...limits(null,now),count:29,items:[],generatedAt:0});
+ const single={...article,title:'Transit contract challenged',context:['The lawsuit alleges that transit officials ignored a conflict of interest.']};
+ store.get=async k=>k==='desk-v2-world'?{time:now,checked:[single]}:null;
+ const request=()=>serveBriefs(new Request('https://thecerfreport.com/news/briefs',{
+  method:'POST',headers:{cookie:'nf_jwt=mock','content-type':'application/json'},
+  body:JSON.stringify({url:single.url})
+ }),store.read,{store,model,fetchImpl:assert.fail});
+ const responses=await Promise.all([request(),request()]);
+ assert.ok(responses.some(r=>r.status===200));
+ assert.ok(responses.every(r=>[200,202].includes(r.status)));
+ const {item}=await (await request()).json();
+ assert.equal(item.brief.sources.length,1);
+ assert.equal(item.brief.points[0].kind,'claim');
+ assert.equal(item.brief.points[0].text,single.context[0]);
+ assert.equal((await store.read()).count,30);
+ assert.equal((await store.read()).cached.length,1);
+});
+
+test('every visible article gets a member control, including when the desk list is newer than the Brief list',async()=>{
+ const {readFileSync}=await import('node:fs'),vm=await import('node:vm');
+ const page=readFileSync(new URL('../news/index.html',import.meta.url),'utf8');
+ const match=vm.runInNewContext(page.slice(page.indexOf('const duplicateStop='),page.indexOf('function render(){'))+';matchBriefs');
+ const rows=[article,{...extra,title:'Noticias del día',language:'es'},{...extra,title:'Une affaire judiciaire',url:'https://example.org/fr',language:'fr'}];
+ assert.ok(match(rows,{eligible:[],items:[]},[]).all.every(a=>a.canGenerate));
+ assert.ok(match(rows,null,[]).all.every(a=>!a.canGenerate));
+});
+
+test('provider outage falls back to sourced excerpts under a single reservation',async t=>{
+ t.mock.method(globalThis,'fetch',async()=>Response.json({id:'reader',confirmed_at:'yes'}));
+ const store=briefStore();
+ const options={store,model,apiKey:'mock',discover:async pool=>{for(const c of pool)c.records=[record,funding]},
+  fetchImpl:async()=>new Response(null,{status:503})};
+ const response=await serveBriefs(new Request('https://thecerfreport.com/news/briefs',{
+  method:'POST',headers:{cookie:'nf_jwt=mock','content-type':'application/json'},body:JSON.stringify({url:article.url})
+ }),store.read,options);
+ assert.equal(response.status,200);
+ const {item}=await response.json();
+ assert.equal(item.brief.format,'reporting-v1');
+ assert.equal((await store.read()).count,1);
+ assert.equal((await store.read()).spent,1000);
 });
