@@ -1,6 +1,7 @@
 import {getUser, login, signup, logout, handleAuthCallback, updateUser,
         requestPasswordRecovery, refreshSession, onAuthChange} from '@netlify/identity';
-import {persistIdentitySession, sessionFetch} from './identity-session.js';
+import GoTrue from 'gotrue-js';
+import {ensureAccessCookie, persistIdentitySession, sessionFetch} from './identity-session.js';
 
 // The existing news script owns the guest preferences and category rendering.
 const el = id => document.getElementById(id);
@@ -17,17 +18,25 @@ function closeAllSettings() {
   message('');
 }
 
+const identity = new GoTrue({APIUrl: location.origin + '/.netlify/identity'});
+function hasSession() {
+  return ensureAccessCookie(document, () => identity.currentUser()?.tokenDetails());
+}
+async function currentReader() {
+  return hasSession() ? getUser() : null;
+}
+
 // Let a second tab observe the first tab's refreshed session before it
 // attempts to rotate the same token. Never recreate a cleared login.
 function renewSession() {
-  const renew = () => /(?:^|;\s*)nf_jwt=.+/.test(document.cookie) ? refreshSession() : null;
+  const renew = () => hasSession() ? refreshSession() : null;
   return navigator.locks ? navigator.locks.request('cerf-identity-refresh', renew) : renew();
 }
 
 const authenticatedFetch = sessionFetch(async () => {
   await renewSession();
   // A different tab or the SDK timer may already have rotated the cookie.
-  return !!await getUser();
+  return !!await currentReader();
 });
 
 async function profile(user) {
@@ -50,20 +59,19 @@ onAuthChange(event => {
 
 async function connect(user) {
   form.reset();
+  const [data,names] = await Promise.all([profile(user),
+    fetch('/news/api?category=sources').then(r=>r.ok?r.json():[]).catch(()=>[])]);
   el('account-actions').hidden = true;
+  el('signed-in').hidden = false;
   el('guest').hidden = true;
   el('member').hidden = false;
   el('reader-name').textContent = 'Signed in as ' + user.email;
-  readerSession = {save: async () => {throw Error();}};
-  el('preferences-note').textContent = 'Loading preferences…';
-  const [data,names] = await Promise.all([profile(user),
-    fetch('/news/api?category=sources').then(r=>r.ok?r.json():[]).catch(()=>[])]);
   sourceNames=Array.isArray(names)?names:[];
   readerSession = {
     ready:true,
     fetch:authenticatedFetch,
     async save(next,choice,excluded) {
-      if ((await getUser())?.id !== user.id) throw Error();
+      if ((await currentReader())?.id !== user.id) throw Error();
       await updateUser({data:{cerf_topics:next,cerf_language:choice,cerf_hidden_sources:excluded}});
     }
   };
@@ -115,6 +123,7 @@ el('logout').onclick = () => run(async () => {
   await logout();
   readerSession = null;
   sourceNames=[];
+  el('signed-in').hidden=true;
   el('account-actions').hidden=false;
   applyTopics(storedTopics(),storedLanguage());
   el('guest').hidden = false;
@@ -128,7 +137,7 @@ el('email-change-form').onsubmit = event => {
   event.preventDefault();
   const next = el('new-email').value.trim();
   run(async () => {
-    const current = await getUser();
+    const current = await currentReader();
     if (!current) throw Error();
     if (next.toLowerCase() === current.email.toLowerCase()) return message('That is already your account email.');
     await updateUser({email:next});
@@ -138,7 +147,7 @@ el('email-change-form').onsubmit = event => {
 };
 
 el('password-reset').onclick = () => run(async () => {
-  const current = await getUser();
+  const current = await currentReader();
   if (!current) throw Error();
   await requestPasswordRecovery(current.email);
   message('Password reset sent to '+current.email+'. Check your inbox and Spam.');
@@ -161,6 +170,10 @@ function showAccount(register){
   el('switch-account').onclick=()=>showAccount(!register);
   email.focus();
 }
+el('signed-in').onclick=()=>{
+  if(panel.hidden)el('preferences-toggle').click();
+  accountSettings.open=true;
+};
 el('register-open').onclick=()=>showAccount(true);
 el('login-open').onclick=()=>showAccount(false);
 el('reader').hidden = false;
@@ -189,10 +202,13 @@ run(async () => {
   }
   // Allow a due refresh before getUser schedules its automatic timer.
   await renewSession();
-  const user = await getUser();
+  const user = await currentReader();
   if (user) {
-    persistIdentitySession();
     await connect(user);
+    persistIdentitySession();
   }
 }, callback ? 'Unable to finish verification. Try signing in or request a new link.'
-            : 'Account sync unavailable. Reload to try again.').finally(startNews);
+            : 'Account sync unavailable. Reload to try again.').finally(() => {
+  if (!readerSession?.ready && el('recover').hidden) el('account-actions').hidden = false;
+  startNews();
+});

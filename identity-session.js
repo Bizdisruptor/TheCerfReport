@@ -13,6 +13,22 @@ export function persistIdentitySession(doc = document) {
   for (const value of persistentIdentityCookieWrites(doc.cookie)) doc.cookie = value;
 }
 
+// Identity 2.0.1 clears GoTrue's saved session when getUser sees no
+// nf_jwt. Repair a partial cookie loss *before* asking it for the user.
+// A matching refresh cookie is required so clearing cookies or signing out
+// cannot resurrect a stored account. Identity still verifies every request.
+export function ensureAccessCookie(doc, savedToken) {
+  if (/(?:^|;\s*)nf_jwt=[^;]+/.test(doc.cookie)) return true;
+  const refresh = /(?:^|;\s*)nf_refresh=([^;]+)/.exec(doc.cookie)?.[1];
+  if (!refresh) return false;
+  const token = savedToken();
+  if (!token?.refresh_token || encodeURIComponent(token.refresh_token) !== refresh ||
+      !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token.access_token)) return false;
+  const [write] = persistentIdentityCookieWrites('nf_jwt=' + token.access_token);
+  doc.cookie = write;
+  return true;
+}
+
 // Suspended tabs can wake after the SDK's refresh timer was due. Only
 // retry an authentication rejection, which precedes any generation claim.
 export function sessionFetch(refresh, send = fetch) {
