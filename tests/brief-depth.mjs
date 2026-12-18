@@ -85,3 +85,12 @@ test('the article body wins over unrelated text in a larger page container',()=>
  assert.ok(evidence.context.includes(sentence));
  assert.ok(!evidence.context.includes(extra));
 });
+
+test('current impact leads historical comparisons from the same story',()=>{
+ const past='The watchdog previously fined retailers that failed to protect customer information.';
+ const impact='Cyber attacks affected three retailers when customer records were accessed this week.';
+ const lead={...article,title:'Retailers disclose cyber attacks on customer accounts',context:[past,impact]};
+ const [point]=reportingBrief(lead,[lead],[],now).brief.points;
+ assert.equal(point.text,impact);
+ assert.equal(point.context.text,past);
+});

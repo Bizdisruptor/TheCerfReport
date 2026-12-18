@@ -34,6 +34,7 @@ function excerpt(a){
 // explain the change, compare it with a baseline, or give a distinct outlook.
 function role(text){
  if(kind(text)==='estimate')return 'outlook';
+ if(/\b(affected|affecting|impacted|displaced|evacuated|lost access|were exposed|were accessed|were injured|were killed|laid off|forced to)\b/i.test(text))return 'impact';
  if(/\b(traditionally|normally|typically|historically|compared (?:with|to)|previously|on average)\b/i.test(text))return 'comparison';
  if(/\b(because|driven by|due to|as a result|led to|prompted|triggered)\b/i.test(text))return 'cause';
  if(/\b(rose|fell|grew|jumped|dropped|beat|missed|increased|declined|reported|earned|recorded|voted|approved|rejected|extended)\b/i.test(text))return 'outcome';
@@ -47,9 +48,10 @@ function distinct(left,right){
 }
 function singleReport(a,first){
  if(a.language!=='en'||first.kind==='headline')return first;
- const options=rankedPassages(a).map(({text,score})=>{
+ const options=rankedPassages(a).filter(({text})=>!/(?:,|”) (?:he|she|they) (?:said|added|told|explained)\b/i.test(text)
+  &&(text.match(/"/g)||[]).length%2===0).map(({text,score})=>{
   const type=role(text);
-  const weight={outcome:6,comparison:4,cause:4,detail:0,outlook:-6}[type];
+  const weight={impact:7,outcome:6,comparison:4,cause:4,detail:0,outlook:-6}[type];
   const measured=/\b(?:\d+|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:times|hours?|days?|weeks?|months?|years?)\b/i.test(text);
   return {text,type,rank:score+weight+(measured?3:0)};
  })
