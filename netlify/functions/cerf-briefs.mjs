@@ -6,7 +6,7 @@ import {available,blocked,editionKey,validBrief} from '../lib/brief-state.mjs';
 import {briefModel,screened} from './refresh-briefs.mjs';
 export {validBrief};
 
-const publicItem=({url,title,revision,brief})=>({url,title,revision,brief});
+const publicItem=({url,title,revision,brief,generatedAt})=>({url,title,revision,brief,generatedAt});
 export async function deskArticles(store,now,hit){
  const read=category=>store.get('desk-v2-'+category,{type:'json'}).catch(()=>null);
  const languages=['en','es','fr'];
@@ -24,7 +24,7 @@ export async function deskArticles(store,now,hit){
 export async function serveBriefs(request,read,options={}){
  const reply=(data,status=200)=>Response.json(data,{status,headers:{
   'Cache-Control':'private, no-store','Netlify-CDN-Cache-Control':'no-store',
-  'X-Cerf-Brief-Version':'6','Vary':'Cookie','X-Content-Type-Options':'nosniff'
+  'X-Cerf-Brief-Version':'7','Vary':'Cookie','X-Content-Type-Options':'nosniff'
  }});
  const post=request.method==='POST';
  if(!post&&request.method!=='GET')return reply({},405);
@@ -75,7 +75,7 @@ export async function serveBriefs(request,read,options={}){
   if(!screenedLead(lead,hiddenSources,now))return respond();
   const {item,reason}=await publish({...options,articles:[lead],url,now,model});
   if(reason)return reply({reason},reason==='pending'?202:429);
-  return respond(item);
+  return respond(item&&{...item,generatedAt:item.generatedAt??now});
  }catch{return reply({},503)}
 }
 export default request=>{

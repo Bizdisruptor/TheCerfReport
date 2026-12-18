@@ -46,7 +46,7 @@ export function blocked(state,now,demand,model){
 
 // Reserve the revision and budget in a single conditional write. A CAS
 // retry must recheck the cache before looking at the remaining budget.
-export async function runBriefs({store,url,generate,model,clock=Date.now,revisions=new Map()}){
+export async function runBriefs({store,url,generate,model,clock=Date.now,revisions=new Map(),articles=new Map()}){
  const id=randomUUID(),demand=!!url;
  let owned=false,reason,charged=0,month,data,cost,hit;
  try{
@@ -54,7 +54,7 @@ export async function runBriefs({store,url,generate,model,clock=Date.now,revisio
    let selected;
    const result=await update(store,state=>{
     const now=clock(),{items,cached}=available(state,now);
-    const ready=[...items,...cached].filter(a=>!revisions.has(a.url)||a.revision===revisions.get(a.url));
+    const ready=[...items,...cached].filter(a=>!revisions.has(a.url)||(a.revision===revisions.get(a.url)&&validBrief(a,[],now,articles.get(a.url))));
     if(demand){
      const item=ready.find(a=>a.url===url);
      if(item)return {item};

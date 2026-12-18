@@ -128,7 +128,7 @@ header #signed-in,header #login-open{background:transparent;color:#fff;border-co
 #brief-guide button{background:#172e43;color:white;border:0;min-height:40px;padding-inline:20px}
 </style></head><body><header><div class="news-masthead"><button type="button" id="signed-in" hidden>Signed in</button><div id="account-actions" hidden><button type="button" id="register-open">Register for free</button><button type="button" id="login-open">Sign in</button></div><div class="news-brand"><h1><a href="/">The Cerf <span>Report</span></a></h1><p>News Without Barriers<button type="button" id="brief-help" aria-label="What is a Cerf Brief?" aria-haspopup="dialog" aria-controls="brief-guide">?</button></p></div><a class="original-articles" href="/">Exclusive Articles &amp; Analysis <span aria-hidden="true">→</span></a></div></header><dialog id="brief-guide" aria-labelledby="brief-guide-title">
 <h2 id="brief-guide-title">What is a Cerf Brief?</h2>
-<p>Each Brief uses complete passages from the linked article to explain what changed and why it matters. When the reporting identifies an open question, the Brief includes it.</p>
+<p>Each Brief uses details from the linked article to explain what changed and why it matters. When the reporting identifies an open question, the Brief includes it.</p>
 <p>Expand Sources to check the original reporting.</p>
 
 <form method="dialog"><button>Close</button></form>
@@ -175,7 +175,7 @@ header #signed-in,header #login-open{background:transparent;color:#fff;border-co
 </div>
 </div></details>
 <div class="preference-actions"><button type="button" id="preferences-save" disabled aria-describedby="preferences-note">Save preferences</button><button type="button" id="preferences-reset" disabled>Restore defaults</button><p id="preferences-note">Register for free or sign in to save your preferences.</p></div>
-</section><p id="status" class="loading" role="status">We are loading the news just for you…</p><details><summary>Source status and access policy</summary><p>We link to original publisher headlines. We check the news article page for open access and exclude pages with detected subscription barriers or uncertain access. Publishers may change access by location, account, or reading history.</p><p>Cerf Briefs use selected sentences from screened articles. AI may help select details. Check the original reporting under Sources.</p><ul id="health"></ul></details><div id="lead" hidden></div><section id="top-stories" hidden aria-labelledby="top-stories-title"><h2 id="top-stories-title">What Matters Now</h2><div id="top-list"></div><p class="curation-note" id="curation-note">Ranked for consequence, recency, source quality and independent corroboration—not clicks.</p></section><div id="sections"></div><noscript>Enable JavaScript to load checked news headlines.</noscript></main><section class="about-strip" aria-label="About The Cerf Report">
+</section><p id="status" class="loading" role="status">We are loading the news just for you…</p><details><summary>Source status and access policy</summary><p>We link to original publisher headlines. We check the news article page for open access and exclude pages with detected subscription barriers or uncertain access. Publishers may change access by location, account, or reading history.</p><p>Cerf Briefs draw on the linked article’s reporting. AI may help select details. Check the original reporting under Sources.</p><ul id="health"></ul></details><div id="lead" hidden></div><section id="top-stories" hidden aria-labelledby="top-stories-title"><h2 id="top-stories-title">What Matters Now</h2><div id="top-list"></div><p class="curation-note" id="curation-note">Ranked for consequence, recency, source quality and independent corroboration—not clicks.</p></section><div id="sections"></div><noscript>Enable JavaScript to load checked news headlines.</noscript></main><section class="about-strip" aria-label="About The Cerf Report">
   <div class="about-strip-inner">
     <div>
       <h2 class="about-title">Less noise. More signal.</h2>
@@ -277,7 +277,7 @@ const briefStatus={
  daily:'Daily Brief limit reached.',
  monthly:'Monthly Brief budget reached.'
 };
-const briefVersion=6;
+const briefVersion=7;
 function needsBriefUpdate(response){
  return Number(response.headers?.get('X-Cerf-Brief-Version'))>briefVersion;
 }
@@ -374,6 +374,10 @@ function story(a){
   const link=node('a',source.name+' — '+source.title);
   link.href=source.url;link.target='_blank';link.rel='noopener noreferrer';
   sources.append(node('summary','Sources'),link);
+  if(a.savedAt){
+   const note=node('p','Saved Brief · '+new Date(a.savedAt).toLocaleString());
+   note.className='brief-disclosure';sources.append(note);
+  }
   panel.append(sources);
  }
  else if(s.items){const list=node('ul');for(const item of s.items)list.append(node('li',item));panel.append(list)}
@@ -443,6 +447,7 @@ function matchBriefs(candidates,edition,hidden){
    (!a.revision||item.revision===a.revision)&&item.brief.sources[0]?.url===a.url);
   if(item){
    a.brief=item.brief;
+   a.savedAt=item.savedAt;
    if(scheduled.includes(item))a.scheduled=item;
   }else if(edition?.eligible?.includes(a.url)&&!edition.unavailable?.has(a.url))a.canGenerate=true;
   const index=all.findIndex(other=>nearDuplicate(a,other));
@@ -538,7 +543,7 @@ async function load(){
    const d=await r.json();
    if(n!==seq||!Number.isFinite(d.generatedAt)||!Array.isArray(d.items))return;
    // A click may complete before this earlier edition request returns.
-   const cached=new Map([...(d.cached||[]),...(briefs.cached||[])].map(item=>[item.url,item]));
+   const cached=new Map([...(d.cached||[]).map(item=>({...item,savedAt:item.generatedAt})),...(briefs.cached||[])].map(item=>[item.url,item]));
    briefs={...briefs,...d,cached:[...cached.values()],limit:briefs.limit||d.limit};
   }catch{ /* Preserve any Briefs already opened during this load. */ }
  };

@@ -15,7 +15,7 @@ export async function publish({store,articles,url,now,model,apiKey=process.env.O
  const revisions=new Map(pool.map(({a})=>[a.url,revision(a)]));
  if(!apiKey||pool.every(row=>row.choices.why.length===1))model='openrouter/free';
  if(!['openai/gpt-4.1-nano','openrouter/free'].includes(model))throw Error('Unsupported Brief model');
- return runBriefs({store,url,model,revisions,generate:async(claim,onCost)=>{
+ return runBriefs({store,url,model,revisions,articles:new Map(pool.map(({a})=>[a.url,a])),generate:async(claim,onCost)=>{
   const accepted=await claim([...revisions.keys()]);
   if(!accepted)return null;
   const rows=pool.filter(({a})=>accepted.includes(a.url));

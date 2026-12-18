@@ -632,15 +632,29 @@ export function assess(html,url,status=200,category='political',evidence) {
  // recommendations or unrelated stories. Keep the substantial-text check.
  const blocks=containers.toArray().map(c=>{
   const root=$(c).clone();
-  root.find('article,figure,nav,aside,[class*="related" i],[class*="recommend" i],[class*="more-stories" i],[data-component*="related" i]').remove();
+  root.find('article,figure,nav,aside,.bucketblock,.imagewrap,.caption,[class*="related" i],[class*="recommend" i],[class*="more-stories" i],[data-component*="related" i]').remove();
   const paragraphs=root.find('p').map((_,p)=>$(p).text().replace(/\s+/g,' ').trim()).get();
   const body=paragraphs.filter(t=>t.split(/\s+/).length>=12).join(' ');
   const priority=$(c).is('[itemprop="articleBody"],#storytext,.ArticleBody-articleBody')?2:$(c).is('article')?1:0;
   const main=[];
-  for(const el of root.find('p,h2,h3,hr').toArray()){
+  const topic=new Set();
+  const terms=text=>text.toLowerCase().match(/[\p{L}]{5,}/gu)||[];
+  for(const el of root.find('p,h2,h3,hr,li').toArray()){
    const text=$(el).text().replace(/\s+/g,' ').trim();
-   if(main.length&&(el.name!=='p'||/^(?:related|also read|read more|in other news|elsewhere|more stories|meanwhile)\b/i.test(text)))break;
-   if(el.name==='p'&&!$(el).closest('a').length&&$(el).find('a').text().length<text.length*.8)main.push(text);
+   if(el.name==='hr'&&main.length)break;
+   if(!text||$(el).closest('a').length||$(el).find('a').text().length>=text.length*.8)continue;
+   if(main.length&&/^(?:related|also read|read more|in other news|other news|elsewhere|more stories|meanwhile)\b/i.test(text))break;
+   if(el.name==='li'){
+    // Preserve labeled earnings comparisons, never arbitrary sidebar bullets.
+    if(/^(?:Earnings per share|Revenue):\s*\$[\d,.]+.*\bvs\.?\s*\$[\d,.]+.*expected\.?$/i.test(text))main.push(text.replace(/\bvs\./i,'vs').replace(/\.?$/,'.'));
+    continue;
+   }
+   if(el.name!=='p'){
+    if(main.length&&!terms(text).some(t=>topic.has(t)))break;
+    continue;
+   }
+   if(main.length<16)for(const t of terms(text))topic.add(t);
+   main.push(text);
   }
   return {body,priority,paragraphs,main};
  }).filter(b=>b.body.split(/\s+/).length>=110).sort((a,b)=>b.priority-a.priority||b.body.length-a.body.length);
@@ -658,7 +672,7 @@ export function assess(html,url,status=200,category='political',evidence) {
   // ICU sometimes splits names at initials ("George H.W. Bush").
   // Merge before applying the word limit so neither fragment can be ranked.
   const sentences=[];
-  const story=blocks[0].main.filter(t=>t.split(/\s+/).length>=6).join('\n');
+  const story=blocks[0].main.filter(t=>t.split(/\s+/).length>=6||/^(Revenue|Earnings per share):/i.test(t)).join('\n');
   for(const {segment} of new Intl.Segmenter(evidence.language||'en',{granularity:'sentence'}).segment(story.slice(0,40000))){
    if(/(?:\b[A-Z]\.|\b(?:Dr|Mr|Mrs|Ms|Prof|Sen|Rep|Gen|Adm|Lt|Col|Capt)\.)\s*$/.test(sentences.at(-1)||'')){
     sentences[sentences.length-1]+=segment;
@@ -672,7 +686,7 @@ export function assess(html,url,status=200,category='political',evidence) {
    const short=preview.split(/\s+/).slice(0,25).join(' ').slice(0,290);
    evidence.bodyPreview=short+(short.length<preview.length?'…':'');
   }
-  evidence.story=sentences.map(s=>s.trim()).filter(s=>s.length<=380&&s.split(/\s+/).length<=55).slice(0,32);
+  evidence.story=sentences.map(s=>s.trim()).filter(s=>s.length<=380&&s.split(/\s+/).length<=55).slice(0,48);
   evidence.context=sentences
    .map(x=>x.trim()).filter(t=>/^[\p{Lu}0-9¿¡].*[.!?]$/u.test(t)&&!/[\[\]{}]/.test(t)&&t.length>=30&&t.split(/\s+/).length<=25&&!/subscribe|newsletter|sign up|click here|read more|advertisement/i.test(t)).slice(0,80);
  }

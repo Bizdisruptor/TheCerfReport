@@ -433,3 +433,14 @@ test('a saved Brief rechecks one desk and rejects changed body text at the cap',
  assert.equal((await get()).status,422);
  assert.equal(reads,2);
 });
+
+test('a shallow cached selection cannot win the atomic cache recheck',async()=>{
+ const stale=narrative(article,{changed:article.context[0],why:['A prior inadequate selection.']});
+ const store=briefStore({generatedAt:now,items:[stale,make(extra)]});
+ const run=()=>publish({store,articles:[article],url:article.url,now,model,apiKey:''});
+ const first=await run();
+ assert.equal(first.item.brief.why,brief.why);
+ assert.equal((await run()).item.brief.why,brief.why);
+ assert.equal((await store.read()).count,1);
+ assert.deepEqual((await store.read()).items,[make(extra)]);
+});
