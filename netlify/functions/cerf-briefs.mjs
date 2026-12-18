@@ -1,7 +1,8 @@
 import {getStore} from '@netlify/blobs';
+import {research,demandResearchKey} from '../lib/records.mjs';
 import reader from './reader.mjs';
 import {available,blocked,editionKey,runBriefs,validBrief} from '../lib/brief-state.mjs';
-import {briefModel,demandCandidates,generateBriefs,screened} from './refresh-briefs.mjs';
+import {briefModel,demandCandidates,readyCandidates,generateBriefs,screened} from './refresh-briefs.mjs';
 export {validBrief};
 
 const publicItem=({url,title,brief})=>({url,title,brief});
@@ -38,21 +39,25 @@ export async function serveBriefs(request,read,options={}){
   }
   const limit=blocked(state,now,true,model);
   if(post&&limit)return reply({reason:limit},429);
-  const candidates=async()=>demandCandidates(await screened(
-   category=>store.get('desk-v2-'+category,{type:'json'}),now),now,hiddenSources);
+  const candidates=async()=>{
+   const articles=await screened(category=>store.get('desk-v2-'+category,{type:'json'}),now);
+   const pool=demandCandidates(articles,now,hiddenSources)
+    .filter(c=>(!url||c.url===url)&&!finished.some(a=>a.url===c.url));
+   if(!pool.length)return [];
+   await (options.discover||research)(pool,{store,now,cacheKey:demandResearchKey,cacheOnly:true});
+   return readyCandidates(pool,hiddenSources,now);
+  };
   if(!post){
    // Desk outages must not prevent reads of already published Briefs.
    const pool=store?await candidates().catch(()=>[]):[];
-   const eligible=pool.filter(c=>!finished.some(a=>a.url===c.url)).map(c=>c.url);
+   const eligible=[...new Set(pool.map(c=>c.url))];
    return reply({generatedAt:items.length?state.generatedAt:0,items:items.filter(visible).map(publicItem),
     cached:cached.filter(visible).map(publicItem),eligible,limit});
   }
   const candidate=(await candidates()).find(c=>c.url===url);
   if(!candidate)return respond();
-  // Use only screened evidence. A one-story lookup must not overwrite
-  // the scheduled job's multi-story research cache.
   const {item,reason}=await runBriefs({store,url,model,generate:(claim,onCost)=>generateBriefs({
-   candidate,now,model,claim,onCost,discover:options.discover,fetchImpl:options.fetchImpl,apiKey:options.apiKey
+   candidate,now,model,claim,onCost,fetchImpl:options.fetchImpl,apiKey:options.apiKey
   })});
   if(reason)return reply({reason},reason==='pending'?202:429);
   return respond(item);

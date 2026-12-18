@@ -53,3 +53,19 @@ test('company and rule lookup derive identifiers from indexes and retain financi
  assert.match(c.records[1].text,/10%/);
  assert.doesNotMatch(c.records[1].text,/110 million/);
 });
+
+test('reader eligibility uses only the background record cache, even on a miss',async()=>{
+ const cache=new Map();
+ const store={get:async key=>cache.get(key),setJSON:async(key,data)=>cache.set(key,data)};
+ let reads=0;
+ const options={store,now,cacheKey:'brief-research-v1',read:async()=>{reads++;return html}};
+ await research([row()],{...options,cacheOnly:true});
+ assert.equal(reads,0);
+ assert.equal(cache.size,0);
+ await research([row()],options);
+ const candidate=row();
+ await research([candidate],{...options,cacheOnly:true});
+ assert.equal(candidate.records.length,1);
+ assert.equal(reads,1);
+ assert.equal(cache.size,1);
+});

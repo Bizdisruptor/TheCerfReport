@@ -1,6 +1,6 @@
 import {editionKey,runBriefs,validBrief} from '../lib/brief-state.mjs';
 import {indexedLinks} from '../lib/deeper.mjs';
-import {selections,instructions,evidenceRow,classify,completeAnswers} from '../lib/questions.mjs';
+import {selections,instructions,evidenceRow,classify,sourceSelection,completeAnswers} from '../lib/questions.mjs';
 import {research,validRecord} from '../lib/records.mjs';
 import {createHash} from 'node:crypto';
 import { getStore } from '@netlify/blobs';
@@ -187,12 +187,7 @@ export function demandCandidates(articles,now,hidden){
  });
 }
 
-export async function generateBriefs({candidate,model=briefModel(),onCost=()=>{},fetchImpl=fetch,discover=research,store,previousHash,claim=async()=>true,read=category=>getStore('cerf-news').get('desk-v2-'+category,{type:'json'}),now=Date.now(),apiKey=process.env.OPENROUTER_API_KEY}={}){
- if(!apiKey)throw new Error('OPENROUTER_API_KEY is not configured');
- const pool=candidate?[candidate]:buildCandidates(await screened(read,now),now).filter(c=>additions(c).length).slice(0,18);
- if(!pool.length)return null;
- const audit=await discover(pool,{store,now});
- const candidates=[],evidence=[];
+function prepareDisputes(pool){
  // A documented dispute is more informative than two near-identical predictions.
  // Keep the original article attribution and only use it with the matching rule.
  for(const c of pool){
@@ -205,6 +200,29 @@ export async function generateBriefs({candidate,model=briefModel(),onCost=()=>{}
    lead.label='Why officials faced questions';
   }
  }
+}
+
+// Test the exact evidence package before offering generation. No paid calls,
+// new claims or reader-visible output are produced by this check.
+export function readyCandidates(pool,hidden,now){
+ prepareDisputes(pool);
+ return pool.filter(c=>{
+  if(!c.records?.length||c.records.some(r=>hidden.includes(r.name)))return false;
+  const details=additions(c);
+  if(!details.length||Buffer.byteLength(instructions+JSON.stringify([evidenceRow(c,details)]))>4100)return false;
+  const selection=sourceSelection(c,details);
+  const [item]=validateEditorial({items:[selection]},[c],now);
+  return item&&validBrief(item,hidden,now);
+ });
+}
+
+export async function generateBriefs({candidate,model=briefModel(),onCost=()=>{},fetchImpl=fetch,discover=research,store,previousHash,claim=async()=>true,read=category=>getStore('cerf-news').get('desk-v2-'+category,{type:'json'}),now=Date.now(),apiKey=process.env.OPENROUTER_API_KEY}={}){
+ if(!apiKey)throw new Error('OPENROUTER_API_KEY is not configured');
+ const pool=candidate?[candidate]:buildCandidates(await screened(read,now),now).filter(c=>additions(c).length).slice(0,18);
+ if(!pool.length)return null;
+ const audit=candidate?{}:await discover(pool,{store,now});
+ const candidates=[],evidence=[];
+ if(!candidate)prepareDisputes(pool);
  for(const c of pool){
   if(!c.records?.length)continue;
   if(c.records.length+1+additions(c).length<4&&!c.records.some(r=>r.label==='Warrant issued'))continue;
@@ -234,7 +252,10 @@ export async function generateBriefs({candidate,model=briefModel(),onCost=()=>{}
  if(!response.ok)throw new Error('OpenRouter '+response.status);
  const result=await response.json();
  onCost(result.usage?.cost);
- const raw=parseJSON(result?.choices?.[0]?.message?.content),selected=[];
+ let raw;
+ try{raw=parseJSON(result?.choices?.[0]?.message?.content)}
+ catch(error){if(!candidate)throw error}
+ const selected=[];
  for(const item of selections(raw,candidates)){
   const c=candidates.find(c=>c.id===item?.id);
   if(!c)continue;
@@ -242,6 +263,16 @@ export async function generateBriefs({candidate,model=briefModel(),onCost=()=>{}
   if(pick)selected.push(pick);
  }
  const items=validateEditorial({items:selected},candidates,now).filter(a=>validBrief(a,[],now));
+ if(candidate&&!items.length){
+  // If the model omitted an exhibit, keep only a fully validated grouping
+  // of the original excerpts. Never use model prose or fill missing facts.
+  const selection=sourceSelection(candidate,additions(candidate));
+  const [item]=validateEditorial({items:[selection]},[candidate],now);
+  if(item&&validBrief(item,[],now)){
+   item.brief.grouping='editorial';
+   items.push(item);
+  }
+ }
  if(!items.length)return null;
  return {generatedAt:now,inputHash,model:result.model||model,policy:'questions-v7',items,
   audit:{...audit,eligible:pool.length,submitted:evidence.length,usage:{input:result.usage?.prompt_tokens,output:result.usage?.completion_tokens,cost:result.usage?.cost}}};

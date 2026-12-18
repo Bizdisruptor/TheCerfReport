@@ -155,7 +155,8 @@ async function download(url,signal){
  return url===indictment?Buffer.concat(chunks):Buffer.concat(chunks).toString();
 }
 // Shared schedule only. No arbitrary search URLs, redirects, model queries or per-reader lookups.
-export async function research(candidates,{store,now=Date.now(),read=download,limit=10,ms=8500}={}){
+export const demandResearchKey='brief-research-v1';
+export async function research(candidates,{store,cacheKey='primary-research-v2',cacheOnly=false,now=Date.now(),read=download,limit=10,ms=8500}={}){
  const deadline=Date.now()+ms,requests=new Map();
  let last=0,index;
  async function get(url){
@@ -169,13 +170,13 @@ export async function research(candidates,{store,now=Date.now(),read=download,li
   })();
   requests.set(url,task);return task;
  }
- const cache=await store?.get('primary-research-v2',{type:'json'})||{};
+ const cache=await store?.get(cacheKey,{type:'json'})||{};
  const next={};
  for(const c of candidates){
   const hints=c.clues||{},entities=hints.entities||[],links=hints.links||[];
   const key=createHash('sha256').update(JSON.stringify([c.title,c.url,hints])).digest('hex');
   if(cache[key]?.until>now){next[key]=cache[key];c.records=cache[key].records.filter(r=>validRecord(r,now));continue}
-  if(requests.size>=limit||Date.now()>=deadline)continue;
+  if(cacheOnly||requests.size>=limit||Date.now()>=deadline)continue;
   const topic=[c.title,...c.evidence.map(e=>e.description)].join(' ');
   const indexed=indexedLinks(c);
   const tasks=indexed.map(url=>async()=>extractRecord(url,await get(url),topic));
@@ -202,6 +203,6 @@ export async function research(candidates,{store,now=Date.now(),read=download,li
   c.records=records;
   next[key]={records,until:now+(records.length?12:2)*3600000};
  }
- if(store)await store.setJSON('primary-research-v2',next);
+ if(store&&!cacheOnly)await store.setJSON(cacheKey,next);
  return {requests:requests.size,matched:candidates.filter(c=>c.records?.length).length};
 }

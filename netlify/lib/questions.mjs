@@ -37,13 +37,30 @@ export function classify(item,c,details){
  for(const i of records)sections.set(c.records[i].url,byId.get(i+offset));
  return {id:c.id,details:chosen.map(id=>id-1),records,sections};
 }
+const financial=/[$€£]\d|\d[%]|\b(?:paid|benefit[s]?|costs?|funding|million|billion)\b/i;
+const uncertainty=/\b(?:not|no|unknown|unclear|unconfirmed|uncertain|unproven|cannot|neither|at large|arrested|surrendered|unresolved|disputed|denied|alleged)\b/i;
+
+// Check whether the screened excerpts alone can answer every question.
+// Use the same mandatory exhibits, section rules and citations as the model.
+export function sourceSelection(c,details){
+ const answers=[[0],[],[],[]];
+ const entries=[...details,...c.records];
+ entries.forEach(({label,text},i)=>{
+  const section=fixed.get(label)??(
+   label==='Custody status'||label==='Limits of the evidence'?3:
+   financial.test(text)?1:uncertainty.test(text)?3:2);
+  answers[section].push(i+1);
+ });
+ return classify({answers},c,details);
+}
+
 export function completeAnswers(points,sources=[]){
  if(!Array.isArray(points)||points.some(p=>![0,1,2,3].includes(p?.section)))return false;
  const text=q=>points.filter(p=>p.section===q).map(p=>p.text).join(' ');
  const warrant=sources.some((s,i)=>s?.url===county&&points[i]?.section===2&&points[i].label==='Warrant issued');
  if(warrant&&!/whereabouts|custody|surrender|arrested|at large/i.test(text(0)+' '+text(3)))return false;
- return !!text(0)&&((warrant&&!text(1))||/[$€£]\d|\d[%]|\b(?:paid|benefit[s]?|costs?|funding|million|billion)\b/i.test(text(1)))&&
-  !!text(2)&&/\b(?:not|no|unknown|unclear|unconfirmed|uncertain|unproven|cannot|neither|at large|arrested|surrendered|unresolved|disputed|denied|alleged)\b/i.test(text(3));
+ return !!text(0)&&((warrant&&!text(1))||financial.test(text(1)))&&
+  !!text(2)&&uncertainty.test(text(3));
 }
 
 // Some providers return the four named groups directly. Never infer which

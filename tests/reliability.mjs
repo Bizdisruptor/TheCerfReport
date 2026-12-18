@@ -243,3 +243,58 @@ test('Generate Brief follows an existing request without reposting and opens the
  assert.ok(ui.openSummaries.has('brief:'+article.url));
  assert.equal(briefs.items.length,0);
 });
+
+test('an official link alone, incomplete answers and stale records never offer or charge for generation',async t=>{
+ t.mock.method(globalThis,'fetch',async()=>Response.json({id:'reader',confirmed_at:'yes'}));
+ const store=briefStore();
+ let calls=0;
+ for(const records of [[],[record],[record,{...funding,checkedAt:now-25*hour}],[record,{...funding,text:'The agency announced a plan to open the new border terminals.'}]]){
+  const options={store,model,apiKey:'mock',discover:async(pool,{cacheOnly})=>{
+   assert.equal(cacheOnly,true);
+   for(const c of pool)c.records=records;
+  },fetchImpl:async()=>{calls++}};
+  const send=method=>serveBriefs(new Request('https://thecerfreport.com/news/briefs',{
+   method,headers:{cookie:'nf_jwt=mock','content-type':'application/json'},
+   body:method==='POST'?JSON.stringify({url:article.url}):undefined
+  }),store.read,options);
+  const response=await send('GET');
+  assert.equal(response.status,200);
+  assert.deepEqual((await response.json()).eligible,[]);
+  assert.equal((await send('POST')).status,422);
+ }
+ assert.equal(calls,0);
+ assert.equal(await store.read(),null);
+});
+
+test('complete screened evidence still produces a cited Brief when the model omits an answer',async t=>{
+ t.mock.method(globalThis,'fetch',async()=>Response.json({id:'reader',confirmed_at:'yes'}));
+ const store=briefStore();
+ const options={store,model,apiKey:'mock',discover:async pool=>{for(const c of pool)c.records=[record,funding]},
+  fetchImpl:async()=>Response.json({choices:[{message:{content:'{"items":[]}'}}]})};
+ const response=await serveBriefs(new Request('https://thecerfreport.com/news/briefs',{
+  method:'POST',headers:{cookie:'nf_jwt=mock','content-type':'application/json'},body:JSON.stringify({url:article.url})
+ }),store.read,options);
+ assert.equal(response.status,200);
+ const {item}=await response.json();
+ assert.equal(item.brief.grouping,'editorial');
+ for(const point of item.brief.points){
+  const source=item.brief.sources[point.citation-1];
+  const index=brief.sources.findIndex(s=>s.url===source.url);
+  assert.equal(point.text,brief.points[index].text);
+  assert.equal(point.section,brief.points[index].section);
+ }
+ assert.equal((await store.read()).cached.length,1);
+});
+
+test('a story losing eligibility while open falls back to its labeled publisher summary',async()=>{
+ const {readFileSync}=await import('node:fs'),vm=await import('node:vm');
+ const page=readFileSync(new URL('../news/index.html',import.meta.url),'utf8');
+ const briefs={eligible:[article.url,extra.url],items:[]};
+ const context={briefs,seq:1,URL,render(){},readerSession:{fetch:async()=>Response.json({reason:'unsupported'},{status:422})}};
+ const ui=vm.runInNewContext(page.slice(page.indexOf('const openSummaries='),page.indexOf('const duplicateStop='))+';({requestBrief,openSummaries,briefMessages})',context);
+ await ui.requestBrief(article);
+ assert.equal(ui.briefMessages.has(article.url),false);
+ assert.ok(ui.openSummaries.has('summary:'+article.url));
+ assert.deepEqual([...briefs.eligible],[extra.url]);
+ assert.equal(briefs.items.length,0);
+});

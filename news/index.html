@@ -257,7 +257,6 @@ const openSummaries=new Set();
 const briefMessages=new Map();
 const briefStatus={
  pending:'Generating Brief…',
- unsupported:'Insufficient verified evidence for a Brief.',
  error:'Brief unavailable. Please retry.',
  expired:'Session expired. Reload and sign in to continue.',
  daily:'Daily Brief limit reached.',
@@ -286,7 +285,10 @@ async function requestBrief(article){
    briefs.limit=result.reason;
    briefMessages.delete(url);
   }else if(response.status===422){
-   briefMessages.set(url,'unsupported');
+   // The desk may have changed while this page was open.
+   briefMessages.delete(url);
+   briefs.eligible=(briefs.eligible||[]).filter(value=>value!==url);
+   if(summaryData(article))openSummaries.add('summary:'+url);
   }else throw Error();
  }catch{
   if(n===seq)briefMessages.set(url,'error');
@@ -349,7 +351,8 @@ function story(a){
    const row=node('div');row.append(citation(source,i,false),node('span',(source.primary?'Record · ':'')+source.title));sources.append(row);
   });
   panel.append(sources);
-  const disclosure=node('p','AI grouped the evidence. Editorial checks retain required records. Numbers link to the underlying reports and records. Older records provide background on current reporting.');
+  const grouping=a.brief.grouping==='editorial'?'Editorial rules grouped the evidence.':'AI grouped the evidence.';
+  const disclosure=node('p',grouping+' Editorial checks retain required records. Numbers link to the underlying reports and records. Older records provide background on current reporting.');
   disclosure.className='brief-disclosure';panel.append(disclosure);
  }
  else if(s.items){const list=node('ul');for(const item of s.items)list.append(node('li',item));panel.append(list)}
