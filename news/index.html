@@ -258,8 +258,8 @@ const briefMessages=new Map();
 const briefStatus={
  pending:'Generating Brief…',
  error:'Couldn’t reach the Brief service. Try again.',
- update:'Reload this page to open the latest Brief format.',
- expired:'Session expired. Reload and sign in to continue.',
+ update:'Checking for a Brief update…',
+ expired:'Session expired. Sign in to continue.',
  daily:'Daily Brief limit reached.',
  monthly:'Monthly Brief budget reached.'
 };
@@ -285,7 +285,7 @@ async function requestBrief(article){
     :await send('/news/briefs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url}),cache:'no-store'});
    if(n!==seq)return;
    if(response.status===401){briefMessages.set(url,'expired');break}
-   if(needsBriefUpdate(response)){briefMessages.set(url,'update');break}
+   if(needsBriefUpdate(response)){briefMessages.set(url,'update');checkNewsBuild();break}
    if(response.status===202){recovering=false;continue}
    if(response.status===422){
     if(recovering)break;
@@ -302,7 +302,7 @@ async function requestBrief(article){
     break;
    }
    if(response.status!==200||result.item?.url!==url||result.item.brief?.sources?.[0]?.url!==url)throw Error();
-   if(summaryData(result.item)?.kind!=='cerf-brief'){briefMessages.set(url,'update');break}
+   if(summaryData(result.item)?.kind!=='cerf-brief')throw Error();
    (briefs.cached??=[]).push(result.item);
    openSummaries.add('brief:'+url);
    briefMessages.delete(url);
@@ -370,8 +370,6 @@ function story(a){
    if(s.points[0].kind==='headline')gaps.push('Only the headline was available from the original publisher.');
    if(s.points.some(p=>p.kind==='claim'))gaps.push('A claim or charge alone does not establish what happened.');
    if(s.points.some(p=>p.kind==='estimate'))gaps.push('The eventual outcome may differ from the projection.');
-   if(reports===1)gaps.push('This Brief has no independent second report.');
-   if(!records)gaps.push('No primary document is cited.');
    if(gaps.length)panel.append(node('h3','What remains open'),node('p',gaps.join(' ')));
   }else{
   const questions=['What’s happening beneath the headline?','Who benefits or pays, and how much?','What do earlier events and records show?','What remains unproven?'];
@@ -407,12 +405,6 @@ function story(a){
  }
  if(a.canGenerate&&!a.brief){
   const state=briefMessages.get(a.url)||(briefs.update?'update':briefs.limit);
-  if(state==='update'){
-   const reload=node('button','Reload page');
-   reload.type='button';reload.className='summary-toggle';
-   reload.onclick=()=>location.reload();
-   meta.append(reload);
-  }
   if(!state||state==='error'){
    const button=node('button','Generate Brief');
    button.type='button';button.className='summary-toggle cerf-brief';
@@ -496,11 +488,56 @@ function render(){
  for(const k of keys){const d=data[k],list=all.filter(a=>a.category===k);sections.push({k,d,list})}
  const usingAI=aiPicks.length>0,picks=!q&&keys.length>1?(usingAI?[...aiPicks,...curated(all).filter(a=>!aiPicks.includes(a))].slice(0,8):curated(all)):[],lead=picks[0]||null,featured=new Set(picks.map(a=>a.url));
  $('lead').replaceChildren();$('lead').hidden=!lead;if(lead)$('lead').append(node('small','TOP STORY'),story(lead));
- $('top-list').replaceChildren();for(const a of picks.slice(1))$('top-list').append(story(a));$('top-stories').hidden=picks.length<2;$('curation-note').textContent=briefs.expired?'Session expired. Reload and sign in to read Briefs.':usingAI?'Top stories include pre-generated Briefs · Updated '+new Date(briefs.generatedAt).toLocaleString()+' · Original reporting remains linked.':readerSession?.ready?'Ranked by significance, recency and reporting sources.':'Sign in or register free during alpha for source-linked Cerf Briefs.';
+ $('top-list').replaceChildren();for(const a of picks.slice(1))$('top-list').append(story(a));$('top-stories').hidden=picks.length<2;$('curation-note').textContent=briefs.expired?'Session expired. Sign in to read Briefs.':usingAI?'Top stories include pre-generated Briefs · Updated '+new Date(briefs.generatedAt).toLocaleString()+' · Original reporting remains linked.':readerSession?.ready?'Ranked by significance, recency and reporting sources.':'Sign in or register free during alpha for source-linked Cerf Briefs.';
  $('sections').replaceChildren();for(const {k,d,list} of sections){if(!q&&d&&!d.error&&!list.length&&keys.length>1)continue;const s=node('section'),remaining=list.filter(a=>!featured.has(a.url));s.append(node('h2',cats[k]));for(const a of remaining)s.append(story(a));if(!remaining.length)s.append(node('small',!d?'Checking sources…':d.error?'Feed check unavailable.':q?'No matching headlines.':list.length?'See What Matters Now above.':'No screened headlines in this language yet.'));$('sections').append(s)}
  if(!keys.length){const empty=node('p','No topics selected. Choose My topics to customize your news.');$('sections').append(empty)}
  $('health').replaceChildren();for(const k of keys){for(const a of data[k]?.sources||[])$('health').append(node('li',cats[k]+' · '+a.source+': '+a.state));}
 }
+// Only upgrade a visible, idle tab. Never interrupt account forms, settings
+// or generation. Session credentials remain managed by Identity.
+const newsBuild='';
+const resumeKey='cerf-news-resume';
+let checkingBuild=false;
+function canUpdateNews(){
+ return !document.hidden&&$('preferences').hidden&&!$('refresh').disabled&&
+  !document.activeElement?.matches('input,textarea,select,[contenteditable]')&&
+  ![...briefMessages.values()].includes('pending');
+}
+async function checkNewsBuild(){
+ if(!newsBuild||checkingBuild||!canUpdateNews())return;
+ checkingBuild=true;
+ try{
+  const response=await fetch('/news-version.json',{cache:'no-store',credentials:'omit'});
+  if(!response.ok)return;
+  const {build}=await response.json();
+  if(!/^[a-f0-9]{24}$/.test(build)||build===newsBuild||!canUpdateNews())return;
+  // A CDN can briefly serve different releases. Bound automatic reloads.
+  const now=Date.now();
+  if(now-Number(sessionStorage.getItem('cerf-news-updated'))<120000)return;
+  const expanded=new Set(openSummaries);
+  for(const [url,status] of briefMessages)if(status==='update')expanded.add('brief:'+url);
+  sessionStorage.setItem(resumeKey,JSON.stringify({path:location.pathname,now,
+   search:$('search').value,y:scrollY,expanded:[...expanded]}));
+  sessionStorage.setItem('cerf-news-updated',String(now));
+  location.reload();
+ }catch{ /* Keep the working page if offline or storage is blocked. */ }
+ finally{checkingBuild=false}
+}
+function resumeNews(){
+ try{
+  const saved=JSON.parse(sessionStorage.getItem(resumeKey));
+  if(!saved)return;
+  sessionStorage.removeItem(resumeKey);
+  if(saved.path!==location.pathname||Date.now()-saved.now>120000)return;
+  $('search').value=saved.search;
+  for(const key of saved.expanded)openSummaries.add(key);
+  render();
+  scrollTo(0,saved.y);
+ }catch{ /* No resumable state in this tab. */ }
+}
+setInterval(checkNewsBuild,60000);
+document.addEventListener('visibilitychange',checkNewsBuild);
+window.addEventListener('pageshow',event=>{if(event.persisted)checkNewsBuild()});
 async function load(){
  briefMessages.clear();
  const n=++seq;$('refresh').disabled=true;$('status').classList.add('loading');$('status').textContent='We are loading the news just for you…';
@@ -524,7 +561,7 @@ async function load(){
  await Promise.all([...newsLoads,briefLoad()]);if(n===seq)render();
  if(n===seq){const visible=keys.map(k=>data[k]).filter(Boolean),articles=visible.flatMap(d=>d.articles||[]).filter(valid),count=new Set(articles.map(a=>a.url)).size,checks=visible.map(d=>d.checked).filter(Number.isFinite),failed=visible.filter(d=>d.error||d.sources?.length&&d.sources.every(s=>s.state==='unavailable')).length;
  $('status').classList.remove('loading');
- $('status').textContent=(count?count+' screened headlines':'No matching headlines. Check your topics, language and enabled sources.')+(checks.length?' · Oldest category check '+new Date(Math.min(...checks)).toLocaleTimeString():'')+(failed?' · '+failed+' unavailable categories':'');$('refresh').disabled=false}
+ $('status').textContent=(count?count+' screened headlines':'No matching headlines. Check your topics, language and enabled sources.')+(checks.length?' · Oldest category check '+new Date(Math.min(...checks)).toLocaleTimeString():'')+(failed?' · '+failed+' unavailable categories':'');$('refresh').disabled=false;resumeNews();if(briefs.update)checkNewsBuild()}
 }
 $('search').oninput=render;$('refresh').onclick=load;render();
 function startNews(){if(!seq)load()}

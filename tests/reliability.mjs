@@ -424,11 +424,11 @@ test('a lost POST response recovers a single-source Brief by lead URL after a he
  assert.deepEqual(ui.matchBriefs([revised],briefs,[]).all[0].brief,item.brief);
 });
 
-test('a newer Brief format prompts a reload without repeating generation',async()=>{
+test('a newer Brief format checks for an automatic update without repeating generation',async()=>{
  const {readFileSync}=await import('node:fs'),vm=await import('node:vm');
  const page=readFileSync(new URL('../news/index.html',import.meta.url),'utf8');
- let calls=0;
- const context={briefs:{items:[]},seq:1,URL,render(){},readerSession:{fetch:async()=>{
+ let calls=0,checks=0;
+ const context={briefs:{items:[]},seq:1,URL,render(){},checkNewsBuild(){checks++},readerSession:{fetch:async()=>{
   calls++;
   return Response.json({},{headers:{'X-Cerf-Brief-Version':'99'}});
  }}};
@@ -436,4 +436,39 @@ test('a newer Brief format prompts a reload without repeating generation',async(
  await ui.requestBrief(article);
  assert.equal(calls,1);
  assert.equal(ui.briefMessages.get(article.url),'update');
+ assert.equal(checks,1);
+});
+
+test('automatic news updates wait for a safe moment and restore the tab without a reload loop',async()=>{
+ const {readFileSync}=await import('node:fs'),vm=await import('node:vm');
+ const page=readFileSync(new URL('../news/index.html',import.meta.url),'utf8');
+ assert.doesNotMatch(page,/no independent second report|No primary document is cited/);
+ const storage=new Map(),expanded=new Set(['summary:a']),messages=new Map([['b','pending']]);
+ const elements={search:{value:'Micron'},refresh:{disabled:false},preferences:{hidden:true}};
+ let reloads=0,y=0,build='a'.repeat(24);
+ const context={document:{hidden:false},location:{pathname:'/news/',reload(){reloads++}},
+  sessionStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
+  scrollY:500,scrollTo:(x,v)=>{y=v},render(){},$:id=>elements[id],openSummaries:expanded,briefMessages:messages,
+  fetch:async()=>Response.json({build})};
+ const ui=vm.runInNewContext(page.slice(page.indexOf('const newsBuild='),page.indexOf('setInterval(checkNewsBuild')).replace("const newsBuild='';","const newsBuild='"+build+"';")+';({checkNewsBuild,resumeNews})',context);
+ await ui.checkNewsBuild();
+ messages.clear();
+ await ui.checkNewsBuild();
+ build='b'.repeat(24);
+ elements.preferences.hidden=false;
+ await ui.checkNewsBuild();
+ elements.preferences.hidden=true;
+ messages.set('b','pending');
+ await ui.checkNewsBuild();
+ assert.equal(reloads,0);
+ messages.set('b','update');
+ await ui.checkNewsBuild();
+ assert.equal(reloads,1);
+ elements.search.value='';expanded.clear();
+ ui.resumeNews();
+ assert.equal(elements.search.value,'Micron');
+ assert.deepEqual([...expanded],['summary:a','brief:b']);
+ assert.equal(y,500);
+ await ui.checkNewsBuild();
+ assert.equal(reloads,1);
 });
