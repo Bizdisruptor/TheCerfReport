@@ -235,6 +235,7 @@ test('Generate Brief follows an existing request without reposting and opens the
   calls.push([url,opts.method||'GET']);
   return calls.length===1?Response.json({reason:'pending'},{status:202}):Response.json({item:{url:article.url,title:article.title,brief}});
  }};
+ context.readerSession={fetch:context.fetch};
  const ui=vm.runInNewContext(page.slice(page.indexOf('const openSummaries='),page.indexOf('const duplicateStop='))+';({requestBrief,openSummaries})',context);
  await ui.requestBrief(article);
  assert.deepEqual(calls,[['/news/briefs','POST'],['/news/briefs?url='+encodeURIComponent(article.url),'GET']]);

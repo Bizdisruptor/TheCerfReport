@@ -1,6 +1,6 @@
 import {getUser, login, signup, logout, handleAuthCallback, updateUser,
         requestPasswordRecovery, refreshSession, onAuthChange} from '@netlify/identity';
-import {persistIdentitySession} from './identity-session.js';
+import {persistIdentitySession, sessionFetch} from './identity-session.js';
 
 // The existing news script owns the guest preferences and category rendering.
 const el = id => document.getElementById(id);
@@ -17,10 +17,21 @@ function closeAllSettings() {
   message('');
 }
 
+// Let a second tab observe the first tab's refreshed session before it
+// attempts to rotate the same token. Never recreate a cleared login.
+function renewSession() {
+  const renew = () => /(?:^|;\s*)nf_jwt=.+/.test(document.cookie) ? refreshSession() : null;
+  return navigator.locks ? navigator.locks.request('cerf-identity-refresh', renew) : renew();
+}
+
+const authenticatedFetch = sessionFetch(async () => {
+  await renewSession();
+  // A different tab or the SDK timer may already have rotated the cookie.
+  return !!await getUser();
+});
+
 async function profile(user) {
-  const read = () => fetch('/.netlify/functions/reader', {cache:'no-store'});
-  let result = await read();
-  if (result.status === 401 && await refreshSession()) result = await read();
+  const result = await authenticatedFetch('/.netlify/functions/reader', {cache:'no-store'});
   if (!result.ok) throw Error();
   const data = await result.json();
   if (data.id !== user.id) throw Error();
@@ -50,6 +61,7 @@ async function connect(user) {
   sourceNames=Array.isArray(names)?names:[];
   readerSession = {
     ready:true,
+    fetch:authenticatedFetch,
     async save(next,choice,excluded) {
       if ((await getUser())?.id !== user.id) throw Error();
       await updateUser({data:{cerf_topics:next,cerf_language:choice,cerf_hidden_sources:excluded}});
@@ -175,7 +187,12 @@ run(async () => {
     closeAllSettings();
     return;
   }
+  // Allow a due refresh before getUser schedules its automatic timer.
+  await renewSession();
   const user = await getUser();
-  if (user) await connect(user);
+  if (user) {
+    persistIdentitySession();
+    await connect(user);
+  }
 }, callback ? 'Unable to finish verification. Try signing in or request a new link.'
             : 'Account sync unavailable. Reload to try again.').finally(startNews);

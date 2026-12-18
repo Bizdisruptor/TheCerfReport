@@ -259,19 +259,20 @@ const briefStatus={
  pending:'Generating Brief…',
  unsupported:'Insufficient verified evidence for a Brief.',
  error:'Brief unavailable. Please retry.',
+ expired:'Session expired. Reload and sign in to continue.',
  daily:'Daily Brief limit reached.',
  monthly:'Monthly Brief budget reached.'
 };
 async function requestBrief(article){
- const n=seq,url=article.url;
+ const n=seq,url=article.url,send=readerSession.fetch;
  briefMessages.set(url,'pending');
  render();
  try{
-  let response=await fetch('/news/briefs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url}),cache:'no-store'});
+  let response=await send('/news/briefs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url}),cache:'no-store'});
   for(let i=0;response.status===202&&i<16;i++){
    await new Promise(resolve=>setTimeout(resolve,2000));
    if(n!==seq)return;
-   response=await fetch('/news/briefs?url='+encodeURIComponent(url),{cache:'no-store'});
+   response=await send('/news/briefs?url='+encodeURIComponent(url),{cache:'no-store'});
   }
   const result=await response.json();
   if(n!==seq)return;
@@ -279,6 +280,8 @@ async function requestBrief(article){
    (briefs.cached??=[]).push(result.item);
    openSummaries.add('brief:'+url);
    briefMessages.delete(url);
+  }else if(response.status===401){
+   briefMessages.set(url,'expired');
   }else if(response.status===429){
    briefs.limit=result.reason;
    briefMessages.delete(url);
@@ -424,7 +427,7 @@ function render(){
  for(const k of keys){const d=data[k],list=all.filter(a=>a.category===k);sections.push({k,d,list})}
  const usingAI=aiPicks.length>0,picks=!q&&keys.length>1?(usingAI?[...aiPicks,...curated(all).filter(a=>!aiPicks.includes(a))].slice(0,8):curated(all)):[],lead=picks[0]||null,featured=new Set(picks.map(a=>a.url));
  $('lead').replaceChildren();$('lead').hidden=!lead;if(lead)$('lead').append(node('small','TOP STORY'),story(lead));
- $('top-list').replaceChildren();for(const a of picks.slice(1))$('top-list').append(story(a));$('top-stories').hidden=picks.length<2;$('curation-note').textContent=usingAI?'AI-selected Cerf Briefs appear on qualifying stories · Updated '+new Date(briefs.generatedAt).toLocaleString()+' · Original reporting remains linked.':readerSession?.ready?'Ranked by significance, recency and reporting sources.':'Sign in or register free during alpha for multi-source Cerf Briefs in English.';
+ $('top-list').replaceChildren();for(const a of picks.slice(1))$('top-list').append(story(a));$('top-stories').hidden=picks.length<2;$('curation-note').textContent=briefs.expired?'Session expired. Reload and sign in to read Briefs.':usingAI?'AI-selected Cerf Briefs appear on qualifying stories · Updated '+new Date(briefs.generatedAt).toLocaleString()+' · Original reporting remains linked.':readerSession?.ready?'Ranked by significance, recency and reporting sources.':'Sign in or register free during alpha for multi-source Cerf Briefs in English.';
  $('sections').replaceChildren();for(const {k,d,list} of sections){if(!q&&d&&!d.error&&!list.length&&keys.length>1)continue;const s=node('section'),remaining=list.filter(a=>!featured.has(a.url));s.append(node('h2',cats[k]));for(const a of remaining)s.append(story(a));if(!remaining.length)s.append(node('small',!d?'Checking sources…':d.error?'Feed check unavailable.':q?'No matching headlines.':list.length?'See What Matters Now above.':'No screened headlines in this language yet.'));$('sections').append(s)}
  if(!keys.length){const empty=node('p','No topics selected. Choose My topics to customize your news.');$('sections').append(empty)}
  $('health').replaceChildren();for(const k of keys){for(const a of data[k]?.sources||[])$('health').append(node('li',cats[k]+' · '+a.source+': '+a.state));}
@@ -434,7 +437,7 @@ async function load(){
  const n=++seq;$('refresh').disabled=true;$('status').classList.add('loading');$('status').textContent='We are loading the news just for you…';
  const newsLoads=keys.map(async k=>{try{const r=await fetch('/news/api?category='+encodeURIComponent(k)+'&language='+language+'&v=20261216b'+(hiddenSources.length?'&exclude='+encodeURIComponent(hiddenSources.join(',')):''));if(!r.ok)throw Error();const d=await r.json();if(d.language!==language||!Array.isArray(d.articles))throw Error();if(n===seq){data[k]=d;render()}}catch{if(n===seq){data[k]={error:true};render()}}});
  briefs={generatedAt:0,items:[]};
- const briefLoad=readerSession?.ready&&language==='en'?async()=>{try{const r=await fetch('/news/briefs?v=3',{cache:'no-store'});if(!r.ok)throw Error();const d=await r.json();if(n===seq&&Number.isFinite(d.generatedAt)&&Array.isArray(d.items))briefs=d}catch{if(n===seq)briefs={generatedAt:0,items:[]}}}:async()=>{};
+ const briefLoad=readerSession?.ready&&language==='en'?async()=>{try{const r=await readerSession.fetch('/news/briefs?v=3',{cache:'no-store'});if(r.status===401&&n===seq){briefs.expired=true;return}if(!r.ok)throw Error();const d=await r.json();if(n===seq&&Number.isFinite(d.generatedAt)&&Array.isArray(d.items))briefs=d}catch{if(n===seq)briefs={generatedAt:0,items:[]}}}:async()=>{};
  await Promise.all([...newsLoads,briefLoad()]);if(n===seq)render();
  if(n===seq){const visible=keys.map(k=>data[k]).filter(Boolean),articles=visible.flatMap(d=>d.articles||[]).filter(valid),count=new Set(articles.map(a=>a.url)).size,checks=visible.map(d=>d.checked).filter(Number.isFinite),failed=visible.filter(d=>d.error||d.sources?.length&&d.sources.every(s=>s.state==='unavailable')).length;
  $('status').classList.remove('loading');

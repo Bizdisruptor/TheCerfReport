@@ -12,3 +12,16 @@ export function persistentIdentityCookieWrites(cookieHeader, maxAge = THIRTY_DAY
 export function persistIdentitySession(doc = document) {
   for (const value of persistentIdentityCookieWrites(doc.cookie)) doc.cookie = value;
 }
+
+// Suspended tabs can wake after the SDK's refresh timer was due. Only
+// retry an authentication rejection, which precedes any generation claim.
+export function sessionFetch(refresh, send = fetch) {
+  let renewing;
+  return async (url, options) => {
+    const result = await send(url, options);
+    if (result.status !== 401) return result;
+    renewing ??= Promise.resolve().then(refresh).finally(() => { renewing = null; });
+    if (!await renewing) return result;
+    return send(url, options);
+  };
+}
