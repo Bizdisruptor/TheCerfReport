@@ -1,34 +1,11 @@
 import {randomUUID} from 'node:crypto';
-import {completeAnswers} from './questions.mjs';
-import {validRecord} from './records.mjs';
-import {fresh} from '../functions/cerf-news.mjs';
+import {validBrief} from './narrative.mjs';
+export {validBrief};
 
 export const editionKey='member-briefs-v3-en';
 const current=(time,now)=>Number.isFinite(time)&&time<=now&&now-time<12*3600000;
-export function validBrief(item,hidden,now){
- const {sources,points}=item?.brief||{};
- const reporting=item?.brief?.format==='reporting-v1';
- if(!Array.isArray(sources)||!fresh(item,now)||!sources.length||sources.length>8||
-    !Array.isArray(points)||points.length!==sources.length||sources[0]?.url!==item.url||sources[0]?.primary)return false;
- if(reporting){
-  if(sources[0].title!==item.title||points.some(p=>!['report','claim','estimate','uncertain','headline','excerpt','record'].includes(p?.kind)))return false;
- }else if(!completeAnswers(points,sources)||sources.filter(s=>s&&!s.primary).length<2||!sources.some(s=>s?.primary))return false;
- const origins=new Set(),links=new Set();
- return sources.every((s,i)=>{
-  if(!s?.origin||!s.name||!s.title||hidden.includes(s.name)||hidden.includes(s.via)||(s.primary?!validRecord({...s,text:points[i]?.text},now):!fresh(s,now))||origins.has(s.origin)||links.has(s.url))return false;
-  try{const url=new URL(s.url);if(url.protocol!=='https:'||url.username||url.password||url.port)return false}catch{return false}
-  origins.add(s.origin);links.add(s.url);
-  const detail=points[i]?.context;
-  if(detail!==undefined&&(!reporting||sources.length!==1||!['report','claim','estimate','uncertain'].includes(detail?.kind)||
-     typeof detail.text!=='string'||!detail.text.trim()||detail.text.length>300||detail.text===points[i].text))return false;
-  if(reporting&&(!!s.primary!==(points[i].kind==='record')||
-     (points[i].kind==='headline'&&points[i].text!==s.title)))return false;
-  return points[i]?.citation===i+1&&typeof points[i].text==='string'&&!!points[i].text.trim();
- });
-}
-
 export function available(state,now){
- const items=current(state?.generatedAt,now)?state.items.filter(a=>validBrief(a,[],now)):[];
+ const items=current(state?.generatedAt,now)?(state.items||[]).filter(a=>validBrief(a,[],now)):[];
  const urls=new Set(items.map(a=>a.url));
  const cached=(state?.cached||[]).filter(a=>current(a.generatedAt,now)&&!urls.has(a.url)&&validBrief(a,[],now));
  return {items,cached};
@@ -67,55 +44,41 @@ export function blocked(state,now,demand,model){
  if(demand&&count>=30)return 'daily';
 }
 
-// Claim before research for reader requests. Scheduled runs acquire their
-// article leases in the same transaction as the model reservation.
-export async function runBriefs({store,url,generate,model,clock=Date.now}){
+// Reserve the revision and budget in a single conditional write. A CAS
+// retry must recheck the cache before looking at the remaining budget.
+export async function runBriefs({store,url,generate,model,clock=Date.now,revisions=new Map()}){
  const id=randomUUID(),demand=!!url;
- let owned=false,reason,charged=0,month,data,cost;
- function claim(state,urls,now){
-  const leases=(state.leases||[]).filter(l=>l.until>now);
-  if(leases.some(l=>l.urls.some(u=>urls.includes(u))))return 'pending';
-  state.leases=[...leases,{id,urls,until:now+60000}];
- }
- if(demand){
-  reason=await update(store,state=>{
-   const now=clock(),{items,cached}=available(state,now);
-   const item=[...items,...cached].find(a=>a.url===url);
-   if(item)return {item};
-   return claim(state,[url],now)||blocked(state,now,true,model);
-  });
-  if(reason)return typeof reason==='string'?{reason}:reason;
-  owned=true;
- }
+ let owned=false,reason,charged=0,month,data,cost,hit;
  try{
   data=await generate(async urls=>{
-   let selected=urls;
-   reason=await update(store,state=>{
-    const now=clock(),quota=limits(state,now);
-    const slot=Math.floor((now-2*3600000)/(6*3600000));
+   let selected;
+   const result=await update(store,state=>{
+    const now=clock(),{items,cached}=available(state,now);
+    const ready=[...items,...cached].filter(a=>!revisions.has(a.url)||a.revision===revisions.get(a.url));
     if(demand){
-     if(!state.leases?.some(l=>l.id===id&&l.until>now))return 'pending';
-    }else{
-     if(state.slot===slot)return 'scheduled';
-     // A reader may already be generating one of the top stories.
-     // Leave that URL to its owner and continue with the rest of the batch.
-     const busy=new Set((state.leases||[]).filter(l=>l.until>now).flatMap(l=>l.urls));
-     for(const a of available(state,now).cached)busy.add(a.url);
-     selected=urls.filter(u=>!busy.has(u));
-     if(!selected.length)return 'pending';
-     claim(state,selected,now);
-     state.slot=slot;
+     const item=ready.find(a=>a.url===url);
+     if(item)return {item};
     }
+    const slot=Math.floor((now-2*3600000)/(6*3600000));
+    if(!demand&&state.slot===slot)return 'scheduled';
+    const leases=(state.leases||[]).filter(l=>l.until>now);
+    const busy=new Set(leases.flatMap(l=>l.urls));
+    selected=urls.filter(u=>!busy.has(u)&&!ready.some(a=>a.url===u));
+    if(!selected.length)return 'pending';
     const limit=blocked(state,now,demand,model);
     if(limit)return limit;
+    const quota=limits(state,now);
     month=quota.month;
     charged=model==='openrouter/free'?0:reserve;
+    state.leases=[...leases,{id,urls:selected,revisions:selected.map(u=>revisions.get(u)),until:now+60000}];
+    if(!demand)state.slot=slot;
     Object.assign(state,quota,{spent:quota.spent+charged,count:quota.count+Number(demand)});
    });
-   if(!reason)owned=true;
-   return reason?false:selected;
+   if(result){hit=result.item;reason=hit?undefined:result;return false}
+   owned=true;
+   return selected;
   },value=>{cost=value});
-  return {data,reason,item:data?.items[0]};
+  return {data,reason,item:hit||data?.items[0]};
  }finally{
   if(owned)await update(store,state=>{
    if(!state.leases?.some(l=>l.id===id))return 'expired';
@@ -127,6 +90,7 @@ export async function runBriefs({store,url,generate,model,clock=Date.now}){
    const {cached,items}=available(state,clock());
    const replaced=new Set(data.items.map(a=>a.url));
    if(demand){
+    state.items=items.filter(a=>!replaced.has(a.url));
     state.cached=[...cached.filter(a=>!replaced.has(a.url)),...data.items.map(a=>({...a,generatedAt:data.generatedAt}))];
    }else{
     state.cached=[...cached,...items.map(a=>({...a,generatedAt:state.generatedAt}))].filter(a=>!replaced.has(a.url));

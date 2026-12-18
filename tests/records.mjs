@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {load} from 'cheerio';
+import {publish} from '../netlify/lib/generate-narratives.mjs';
 import {official,clues,research} from '../netlify/lib/records.mjs';
-import {generateBriefs,validateEditorial} from '../netlify/functions/refresh-briefs.mjs';
+import {validateEditorial} from '../netlify/functions/refresh-briefs.mjs';
 const now=Date.parse('2026-12-17T12:00:00Z');
 const url='https://www.fda.gov/safety/recalls-market-withdrawals-safety-alerts/widget';
 const row=()=>({title:'Acme recalls battery packs',url:'https://news.example/a',clues:{links:[url]},evidence:[{description:'Battery packs were recalled following reports of fires.'}]});
@@ -26,8 +27,8 @@ test('dated primary record matches topic, shared cache avoids repeat requests',a
 test('no evidence means no paid call or publication',async()=>{
  let calls=0;
  const read=async()=>({time:now,checked:[{url:'https://a.example/',publication:'A',title:'City approves transit plan',summary:{text:'The city will begin transit service in several new districts next month.'}},{url:'https://b.example/',publication:'B',title:'City approves transit plan',summary:{text:'The transit authority approved six additional routes serving nearby schools.'}}].map(a=>({...a,context:[a.summary.text],category:'world',language:'en',date:now-1000}))});
- const result=await generateBriefs({now,read,apiKey:'mock',discover:async rows=>{assert.ok(rows.length>0)},fetchImpl:async()=>{calls++}});
- assert.equal(result,null);assert.equal(calls,0);
+ const result=await publish({now,articles:(await read()).checked,apiKey:'mock',fetchImpl:async()=>{calls++}});
+ assert.equal(result.data,undefined);assert.equal(calls,0);
  const c={id:'c0',...row(),records:[]};
  assert.deepEqual(validateEditorial({items:[{id:'c0',details:[0],records:[8]}]},[c],now),[]);
 });

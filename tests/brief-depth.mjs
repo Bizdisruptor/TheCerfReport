@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {assess} from '../netlify/functions/cerf-news.mjs';
-import {reportingBrief,readerItem} from '../netlify/lib/reporting-brief.mjs';
+import {menu,narrative} from '../netlify/lib/narrative.mjs';
+const make=a=>narrative(a,menu(a));
 import {validBrief} from '../netlify/lib/brief-state.mjs';
 
 const now=Date.now();
@@ -16,45 +17,34 @@ test('a deployment comparison survives screening without splitting a name at ini
  assert.equal(assess(meta+'<article><p>'+first+' '+comparison+'</p><p>'+'Word '.repeat(120)+'</p></article>',article.url,200,'political',evidence),'screened');
  assert.deepEqual(evidence.context,[first,comparison]);
  const lead={...article,title:'USS George H.W. Bush deployment extended again',context:evidence.context};
- const point=reportingBrief(lead,[lead],[],now).brief.points[0];
- assert.equal(point.text,first);
- assert.equal(point.context.text,comparison);
+ const point=make(lead).brief;
+ assert.equal(point.changed,first);
+ assert.equal(point.why,comparison);
 });
 
 test('reported earnings precede guidance, both tied to the same citation',()=>{
  const forecast='Pine forecast quarterly revenue of $20 billion and earnings of $3 per share.';
  const result='Pine shares fell 4% after the company reported earnings of $2 per share.';
  const lead={...article,context:[forecast,result,result]};
- const item=reportingBrief(lead,[lead],[],now);
+ const item=make(lead);
  assert.equal(item.brief.sources.length,1);
- assert.deepEqual(item.brief.points,[{kind:'report',text:result,citation:1,context:{kind:'estimate',text:forecast}}]);
+ assert.equal(item.brief.changed,result);
+ assert.equal(item.brief.why,forecast);
  assert.ok(validBrief(item,[],now));
- assert.equal(readerItem(item,['Example'],now),undefined);
- item.brief.points[0].context.text=result;
+ assert.equal(validBrief(item,['Example'],now),false);
+ item.brief.why=result;
  assert.equal(validBrief(item,[],now),false);
 });
 
 test('a single fact is not repeated to fill space',()=>{
  const text='Pine reported earnings of $2 per share in its fiscal first quarter.';
  const lead={...article,context:[text,text],summary:{text,kind:'publisher'}};
- assert.equal(reportingBrief(lead,[lead],[],now).brief.points[0].context,undefined);
+ assert.equal(menu(lead),undefined);
 });
 
-test('an editorial correction can be read from cache without changing source identity or original data',()=>{
- const lead={...article,url:'https://www.cbsnews.com/news/uss-george-hw-bushs-aircraft-carrier-deployment-extended-iran-war/',
-  title:"USS George H.W. Bush's deployment extended amid Iran war",publication:'CBS News',
-  context:["Bush aircraft carrier's deployment again, after already spending more than eight months at sea, multiple U.S. officials told CBS News."]};
- const item=reportingBrief(lead,[lead],[],now);
- assert.equal(readerItem(item,[],now).brief.points[0].text,lead.context[0]);
- // A legacy entry from before story-only extraction still receives its correction.
- delete item.brief.bodyBased;
- const corrected=readerItem(item,[],now);
- assert.match(corrected.brief.points[0].text,/three times/);
- assert.match(corrected.brief.points[0].context.text,/six to seven months/);
- assert.equal(corrected.brief.sources[0].url,lead.url);
- assert.ok(validBrief(corrected,[],now));
- assert.equal(item.brief.points[0].text,lead.context[0]);
- assert.equal(readerItem(item,['CBS News'],now),undefined);
+test('legacy excerpts never receive an unchecked editorial replacement',()=>{
+ const item={...article,brief:{format:'reporting-v1',points:[{text:'Legacy'}]}};
+ assert.equal(validBrief(item,[],now),false);
 });
 
 test('scheduled and on-demand evidence comes from the story, even when the preview scores higher',async()=>{
@@ -65,13 +55,8 @@ test('scheduled and on-demand evidence comes from the story, even when the previ
  const [candidate]=buildCandidates([lead],now);
  assert.equal(candidate.evidence[0].description,detail);
  assert.deepEqual(candidate.evidence[0].context,[]);
- const result=reportingBrief(lead,[lead],[],now);
- assert.equal(result.brief.points[0].text,detail);
- assert.ok(!JSON.stringify(result).includes(preview));
- const limited={...lead,context:[],bodyPreview:'Pine moved its production line to Ohio after negotiations with local officials…'};
- const [point]=reportingBrief(limited,[limited],[],now).brief.points;
- assert.equal(point.kind,'excerpt');
- assert.equal(point.text,limited.bodyPreview);
+ assert.equal(menu(lead),undefined);
+ assert.equal(menu({...lead,context:[],bodyPreview:preview}),undefined);
 });
 
 test('the article body wins over unrelated text in a larger page container',()=>{
@@ -90,7 +75,28 @@ test('current impact leads historical comparisons from the same story',()=>{
  const past='The watchdog previously fined retailers that failed to protect customer information.';
  const impact='Cyber attacks affected three retailers when customer records were accessed this week.';
  const lead={...article,title:'Retailers disclose cyber attacks on customer accounts',context:[past,impact]};
- const [point]=reportingBrief(lead,[lead],[],now).brief.points;
- assert.equal(point.text,impact);
- assert.equal(point.context.text,past);
+ const point=make(lead).brief;
+ assert.equal(point.changed,impact);
+ assert.equal(point.why,past);
+});
+
+test('Epstein veto stays separate from a Luigi Mangione roundup, related cards and other outlets',()=>{
+ const vote='The House voted 415 to five to override Trump in a rare bipartisan rebuke of the president.';
+ const law='The veto override means officials must publish additional Epstein files within 30 days.';
+ const gap='It remains unclear whether the Epstein files will be released before the deadline.';
+ const other='A judge ordered a hearing for Luigi Mangione after Trump commented on the case.';
+ const html='<script type="application/ld+json">{"@type":"NewsArticle","isAccessibleForFree":true}</script>'+
+  '<article><p>'+vote+'</p><section class="related-links"><p>'+other+'</p></section><p>'+law+'</p><p>'+gap+'</p>'+
+  '<h2>Other news</h2>'+('<p>'+other+'</p>').repeat(10)+'</article>';
+ const e={};
+ assert.equal(assess(html,article.url,200,'political',e),'screened');
+ assert.deepEqual(e.story,[vote,law,gap]);
+ const lead={...article,title:'Trump says he has nothing to hide after Congress overrides Epstein files veto',story:[other,...e.story]};
+ const result=make(lead);
+ assert.deepEqual(menu(lead),{changed:vote,why:[law],uncertain:gap});
+ assert.equal(validBrief(result,[],now,lead),true);
+ assert.doesNotMatch(JSON.stringify(result),/Mangione/);
+ const mixed=narrative(lead,{changed:vote,why:[other]});
+ assert.equal(validBrief(mixed,[],now,lead),false);
+ assert.equal(menu({...lead,story:[vote,other]}),undefined);
 });

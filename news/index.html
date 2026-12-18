@@ -128,9 +128,9 @@ header #signed-in,header #login-open{background:transparent;color:#fff;border-co
 #brief-guide button{background:#172e43;color:white;border:0;min-height:40px;padding-inline:20px}
 </style></head><body><header><div class="news-masthead"><button type="button" id="signed-in" hidden>Signed in</button><div id="account-actions" hidden><button type="button" id="register-open">Register for free</button><button type="button" id="login-open">Sign in</button></div><div class="news-brand"><h1><a href="/">The Cerf <span>Report</span></a></h1><p>News Without Barriers<button type="button" id="brief-help" aria-label="What is a Cerf Brief?" aria-haspopup="dialog" aria-controls="brief-guide">?</button></p></div><a class="original-articles" href="/">Exclusive Articles &amp; Analysis <span aria-hidden="true">→</span></a></div></header><dialog id="brief-guide" aria-labelledby="brief-guide-title">
 <h2 id="brief-guide-title">What is a Cerf Brief?</h2>
-<p>A Cerf Brief looks beyond the headline. It draws on passages from the story, related reporting and available original documents to explain what happened, who’s affected and how the news compares with earlier events.</p>
-<p>Some stories have only one report or a few confirmed details. When the evidence is thin, the Brief stays short and may leave questions unanswered.</p>
-<p>Follow the numbered links to check the sources. “Single report” means the Brief draws on one news outlet.</p>
+<p>Each Brief uses complete passages from the linked article to explain what changed and why it matters. When the reporting identifies an open question, the Brief includes it.</p>
+<p>Expand Sources to check the original reporting.</p>
+
 <form method="dialog"><button>Close</button></form>
 </dialog><nav id="nav" aria-label="News categories"></nav><main class="wrap"><div class="tools"><input id="search" type="search" placeholder="Search headlines or publishers" aria-label="Search headlines"><button id="refresh">Refresh</button><button id="preferences-toggle" type="button" aria-expanded="false" aria-controls="preferences">Settings</button><span id="sources-label" hidden></span><span id="current-language" hidden>(English only)</span>
 
@@ -175,7 +175,7 @@ header #signed-in,header #login-open{background:transparent;color:#fff;border-co
 </div>
 </div></details>
 <div class="preference-actions"><button type="button" id="preferences-save" disabled aria-describedby="preferences-note">Save preferences</button><button type="button" id="preferences-reset" disabled>Restore defaults</button><p id="preferences-note">Register for free or sign in to save your preferences.</p></div>
-</section><p id="status" class="loading" role="status">We are loading the news just for you…</p><details><summary>Source status and access policy</summary><p>We link to original publisher headlines. We check the news article page for open access and exclude pages with detected subscription barriers or uncertain access. Publishers may change access by location, account, or reading history.</p><p>AI-assisted Cerf Briefs are original, source-grounded summaries—not copies of publisher articles. They may contain errors, so the cited reporting remains linked for verification.</p><ul id="health"></ul></details><div id="lead" hidden></div><section id="top-stories" hidden aria-labelledby="top-stories-title"><h2 id="top-stories-title">What Matters Now</h2><div id="top-list"></div><p class="curation-note" id="curation-note">Ranked for consequence, recency, source quality and independent corroboration—not clicks.</p></section><div id="sections"></div><noscript>Enable JavaScript to load checked news headlines.</noscript></main><section class="about-strip" aria-label="About The Cerf Report">
+</section><p id="status" class="loading" role="status">We are loading the news just for you…</p><details><summary>Source status and access policy</summary><p>We link to original publisher headlines. We check the news article page for open access and exclude pages with detected subscription barriers or uncertain access. Publishers may change access by location, account, or reading history.</p><p>Cerf Briefs use selected sentences from screened articles. AI may help select details. Check the original reporting under Sources.</p><ul id="health"></ul></details><div id="lead" hidden></div><section id="top-stories" hidden aria-labelledby="top-stories-title"><h2 id="top-stories-title">What Matters Now</h2><div id="top-list"></div><p class="curation-note" id="curation-note">Ranked for consequence, recency, source quality and independent corroboration—not clicks.</p></section><div id="sections"></div><noscript>Enable JavaScript to load checked news headlines.</noscript></main><section class="about-strip" aria-label="About The Cerf Report">
   <div class="about-strip-inner">
     <div>
       <h2 class="about-title">Less noise. More signal.</h2>
@@ -277,7 +277,7 @@ const briefStatus={
  daily:'Daily Brief limit reached.',
  monthly:'Monthly Brief budget reached.'
 };
-const briefVersion=5;
+const briefVersion=6;
 function needsBriefUpdate(response){
  return Number(response.headers?.get('X-Cerf-Brief-Version'))>briefVersion;
 }
@@ -316,6 +316,9 @@ async function requestBrief(article){
     break;
    }
    if(response.status!==200||result.item?.url!==url||result.item.brief?.sources?.[0]?.url!==url)throw Error();
+   if(result.item.title!==article.title||article.revision&&article.revision!==result.item.revision){
+    (briefs.unavailable??=new Set()).add(url);briefMessages.delete(url);break;
+   }
    if(summaryData(result.item)?.kind!=='cerf-brief')throw Error();
    (briefs.cached??=[]).push(result.item);
    openSummaries.add('brief:'+url);
@@ -335,14 +338,14 @@ async function requestBrief(article){
 }
 let summarySequence=0;
 function summaryData(a){
- const b=a.brief,reporting=b?.format==='reporting-v1';
- if(b&&Array.isArray(b.points)&&Array.isArray(b.sources)&&b.sources.length>=(reporting?1:2)&&b.sources.length<=8&&b.points.length===b.sources.length&&
-    (reporting?b.points.every(p=>['report','claim','estimate','uncertain','headline','excerpt','record'].includes(p?.kind)):[0,1,2,3].every(q=>b.points.some(p=>p?.section===q)||(q===1&&b.points.some(p=>p?.label==='Warrant issued'))))&&b.points.every((point,i)=>{
-     try{
-      const source=b.sources[i],url=new URL(source.url);
-      return url.protocol==='https:'&&!url.username&&!url.password&&!url.port&&source.name&&source.title&&point.citation===i+1&&typeof point.text==='string'&&point.text.trim();
-     }catch{return false}
-    }))return {kind:'cerf-brief',reporting,points:b.points,sources:b.sources};
+ const b=a.brief,source=b?.sources?.[0];
+ if(b?.format==='narrative-v1'&&b.sources?.length===1&&source?.url===a.url&&source.title===a.title&&
+    [b.changed,b.why,b.uncertain??'optional'].every(t=>typeof t==='string'&&t.trim())&&b.changed!==b.why){
+  try{
+   const u=new URL(source.url);
+   if(u.protocol==='https:'&&!u.username&&!u.password&&!u.port)return {...b,kind:'cerf-brief'};
+  }catch{}
+ }
  const s=a.summary;if(!s||typeof s!=='object')return null;
  if(s.kind==='editorial'&&Array.isArray(s.items)&&s.items.length>0&&s.items.length<=3&&s.items.every(v=>typeof v==='string'&&v.trim()&&v.length<=280))return {kind:s.kind,items:s.items};
  if(['publisher','highlight-excerpt'].includes(s.kind)&&typeof s.text==='string'&&s.text.trim()&&s.text.length<=500)return {kind:s.kind,text:s.text,topics:Array.isArray(s.topics)?s.topics.filter(t=>typeof t==='string'&&t.length<=70).slice(0,3):[]};
@@ -357,58 +360,21 @@ function story(a){
  const isBrief=s.kind==='cerf-brief',button=node('button',isBrief?'Cerf Brief':'Summary'),panel=node('div'),id='story-summary-'+(++summarySequence);
  button.type='button';button.className='summary-toggle';button.setAttribute('aria-label',(isBrief?'Cerf Brief: ':'Summary: ')+a.title);button.setAttribute('aria-controls',id);panel.className='summary-panel';panel.id=id;
  if(isBrief)button.classList.add('cerf-brief');
- const records=isBrief?s.sources.filter(x=>x.primary).length:0;
- const reports=isBrief?s.sources.length-records:0;
- const label=isBrief?'Cerf Brief · '+(reports===1?'Single report':reports+' reports')+(records?' · '+records+' supporting record'+(records===1?'':'s'):''):s.kind==='editorial'?'Cerf Report summary · Based on '+a.source+' reporting':s.kind==='highlight-excerpt'?'Publisher highlight excerpt · '+a.source:'Publisher description · '+a.source;
+ const label=isBrief?'Cerf Brief':s.kind==='editorial'?'Cerf Report summary · Based on '+a.source+' reporting':s.kind==='highlight-excerpt'?'Publisher highlight excerpt · '+a.source:'Publisher description · '+a.source;
  const credit=node('p',label);credit.className='summary-credit';panel.append(credit);
  if(isBrief){
   panel.classList.add('consolidated');
-  function citation(source,index,inline){
-   const number='['+(index+1)+']',name=source.origin&&source.origin!==source.name?source.origin+' via '+source.name:source.name;
-   const link=node('a',inline?number:number+' '+name);
-   link.className=inline?'cite':'source-name';
-   link.href=source.url;link.target='_blank';link.rel='noopener noreferrer';
-   link.title=source.title;
-   link.setAttribute('aria-label','Source '+(index+1)+', '+name+', '+source.title+' (opens in a new tab)');
-   return link;
+  for(const [title,text] of [['What changed',s.changed],['Why it matters',s.why],['What’s still uncertain',s.uncertain]]){
+   if(!text)continue;
+   const p=node('p',text);p.className='brief-field';
+   panel.append(node('h3',title),p);
   }
-  if(s.reporting){
-   const labels={claim:'Allegation or claim',estimate:'Estimate or outlook',uncertain:'What remains unclear',record:'Primary record',excerpt:'Article excerpt',headline:'Headline only',report:'Reported detail'};
-   for(const point of s.points){
-    const i=point.citation-1,source=s.sources[i];
-    for(const detail of [point,point.context].filter(Boolean)){
-     panel.append(node('h3',source.name+' · '+(detail===point.context&&detail.kind==='report'?'Context':labels[detail.kind])));
-     const p=node('p');p.className='brief-field';
-     p.append(document.createTextNode(detail.text+' '),citation(source,i,true));panel.append(p);
-    }
-   }
-   const gaps=[];
-   if(s.points[0].kind==='headline')gaps.push('Only the headline was available from the original publisher.');
-   if(s.points.some(p=>p.kind==='claim'))gaps.push('A claim or charge alone does not establish what happened.');
-   if(gaps.length)panel.append(node('h3','What remains open'),node('p',gaps.join(' ')));
-  }else{
-  const questions=['What’s happening beneath the headline?','Who benefits or pays, and how much?','What do earlier events and records show?','What remains unproven?'];
-  questions.forEach((question,q)=>{
-   panel.append(node('h3',question));
-   if(q===1&&!s.points.some(p=>p.section===1)){
-    const i=s.points.findIndex(p=>p.label==='Warrant issued');
-    const p=node('p');p.className='brief-field';
-    p.append(document.createTextNode('The county’s charging announcement lists no reward or amount. A nationwide warrant alone does not establish a federal reward. '),citation(s.sources[i],i,true));panel.append(p);
-   }
-   for(const point of s.points.filter(p=>p.section===q)){
-    const i=point.citation-1,p=node('p');p.className='brief-field';
-    p.append(document.createTextNode(point.text+' '),citation(s.sources[i],i,true));panel.append(p);
-   }
-  });
-  }
-  const sources=node('div');sources.className='brief-sources';sources.append(node('strong','Reporting and original records'));
-  s.sources.forEach((source,i)=>{
-   const row=node('div');row.append(citation(source,i,false),node('span',(source.primary?'Record · ':'')+source.title));sources.append(row);
-  });
+  const sources=node('details'),source=s.sources[0];
+  sources.className='brief-sources';
+  const link=node('a',source.name+' — '+source.title);
+  link.href=source.url;link.target='_blank';link.rel='noopener noreferrer';
+  sources.append(node('summary','Sources'),link);
   panel.append(sources);
-  const grouping=a.brief.grouping==='editorial'?'Editorial rules grouped the evidence.':'AI grouped the evidence.';
-  const disclosure=node('p',s.reporting?'Details are attributed to the sources above. Select a citation to read the original.':grouping+' Editorial checks retain required records. Numbers link to the underlying reports and records. Older records provide background on current reporting.');
-  disclosure.className='brief-disclosure';panel.append(disclosure);
  }
  else if(s.items){const list=node('ul');for(const item of s.items)list.append(node('li',item));panel.append(list)}
  else {panel.append(node('p',s.text));if(s.topics?.length){const topics=node('p','Reporting highlights: '+s.topics.join(' · '));topics.className='summary-topics';panel.append(topics)}}
@@ -420,10 +386,10 @@ function story(a){
  }
  if(a.canGenerate&&!a.brief){
   const state=briefMessages.get(a.url)||(briefs.update?'update':briefs.limit);
-  if(!state||state==='error'){
-   const button=node('button','Generate Brief');
+  if(!state||['error','monthly','daily'].includes(state)){
+   const button=node('button',state==='monthly'||state==='daily'?'Check for saved Brief':'Generate Brief');
    button.type='button';button.className='summary-toggle cerf-brief';
-   button.setAttribute('aria-label','Generate Brief: '+a.title);
+   button.setAttribute('aria-label',button.textContent+': '+a.title);
    button.onclick=()=>requestBrief(a);
    meta.append(button);
   }
@@ -473,15 +439,12 @@ function matchBriefs(candidates,edition,hidden){
  const origin=x=>/^(AP|Reuters) via /.exec(x.source)?.[1]||x.publication;
  for(const candidate of candidates){
   const a={...candidate};
-  // The server keys a Brief by its lead URL. Publishers can edit the headline.
-  const exact=item=>item.url===a.url&&item.brief.sources[0]?.url===a.url;
-  const cites=item=>item.brief.sources.some(s=>!s.primary&&s.url===a.url&&s.title===a.title);
-  const direct=scheduled.find(exact)||cached.find(exact);
-  const item=direct||scheduled.find(cites)||cached.find(cites);
+  const item=[...scheduled,...cached].find(item=>item.url===a.url&&item.title===a.title&&
+   (!a.revision||item.revision===a.revision)&&item.brief.sources[0]?.url===a.url);
   if(item){
    a.brief=item.brief;
    if(scheduled.includes(item))a.scheduled=item;
-  }else if(edition&&!edition.unavailable?.has(a.url))a.canGenerate=true;
+  }else if(edition?.eligible?.includes(a.url)&&!edition.unavailable?.has(a.url))a.canGenerate=true;
   const index=all.findIndex(other=>nearDuplicate(a,other));
   if(index<0){all.push(a);continue}
   const other=all[index];

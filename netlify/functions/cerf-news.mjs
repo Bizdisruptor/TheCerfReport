@@ -1,3 +1,4 @@
+import {revision} from '../lib/article-revision.mjs';
 import {clues} from '../lib/records.mjs';
 import { francAll } from 'franc-min';
 import { XMLParser } from 'fast-xml-parser';
@@ -630,10 +631,18 @@ export function assess(html,url,status=200,category='political',evidence) {
  // Prefer a dedicated story container over a larger main column with
  // recommendations or unrelated stories. Keep the substantial-text check.
  const blocks=containers.toArray().map(c=>{
-  const paragraphs=$(c).find('p').map((_,p)=>$(p).text().replace(/\s+/g,' ').trim()).get();
+  const root=$(c).clone();
+  root.find('article,figure,nav,aside,[class*="related" i],[class*="recommend" i],[class*="more-stories" i],[data-component*="related" i]').remove();
+  const paragraphs=root.find('p').map((_,p)=>$(p).text().replace(/\s+/g,' ').trim()).get();
   const body=paragraphs.filter(t=>t.split(/\s+/).length>=12).join(' ');
   const priority=$(c).is('[itemprop="articleBody"],#storytext,.ArticleBody-articleBody')?2:$(c).is('article')?1:0;
-  return {body,priority,paragraphs};
+  const main=[];
+  for(const el of root.find('p,h2,h3,hr').toArray()){
+   const text=$(el).text().replace(/\s+/g,' ').trim();
+   if(main.length&&(el.name!=='p'||/^(?:related|also read|read more|in other news|elsewhere|more stories|meanwhile)\b/i.test(text)))break;
+   if(el.name==='p'&&!$(el).closest('a').length&&$(el).find('a').text().length<text.length*.8)main.push(text);
+  }
+  return {body,priority,paragraphs,main};
  }).filter(b=>b.body.split(/\s+/).length>=110).sort((a,b)=>b.priority-a.priority||b.body.length-a.body.length);
  const long=blocks[0]?.body||'';
  if(long.split(/\s+/).length<110)return 'unknown';
@@ -649,7 +658,7 @@ export function assess(html,url,status=200,category='political',evidence) {
   // ICU sometimes splits names at initials ("George H.W. Bush").
   // Merge before applying the word limit so neither fragment can be ranked.
   const sentences=[];
-  const story=blocks[0].paragraphs.filter(t=>t.split(/\s+/).length>=6).join('\n');
+  const story=blocks[0].main.filter(t=>t.split(/\s+/).length>=6).join('\n');
   for(const {segment} of new Intl.Segmenter(evidence.language||'en',{granularity:'sentence'}).segment(story.slice(0,40000))){
    if(/(?:\b[A-Z]\.|\b(?:Dr|Mr|Mrs|Ms|Prof|Sen|Rep|Gen|Adm|Lt|Col|Capt)\.)\s*$/.test(sentences.at(-1)||'')){
     sentences[sentences.length-1]+=segment;
@@ -663,6 +672,7 @@ export function assess(html,url,status=200,category='political',evidence) {
    const short=preview.split(/\s+/).slice(0,25).join(' ').slice(0,290);
    evidence.bodyPreview=short+(short.length<preview.length?'…':'');
   }
+  evidence.story=sentences.map(s=>s.trim()).filter(s=>s.length<=380&&s.split(/\s+/).length<=55).slice(0,32);
   evidence.context=sentences
    .map(x=>x.trim()).filter(t=>/^[\p{Lu}0-9¿¡].*[.!?]$/u.test(t)&&!/[\[\]{}]/.test(t)&&t.length>=30&&t.split(/\s+/).length<=25&&!/subscribe|newsletter|sign up|click here|read more|advertisement/i.test(t)).slice(0,80);
  }
@@ -922,7 +932,7 @@ export async function screen(a){
     if(preview?.kind==='editorial' ? language==='en' :
        preview?.text && detectText(preview.text,.035)===language)summary=preview;
    }catch{}
-   return {clues:evidence.clues,context:evidence.context,bodyPreview:evidence.bodyPreview,screenedAt:Date.now(),inputUrl:a.url,title,url,...(a.via?{via:a.via}:{}),publication:publication(a.source),source:creditedSource(p.html,a.source),date,category:a.category,language,...(summary?{summary}:{})};
+   return {story:evidence.story,clues:evidence.clues,context:evidence.context,bodyPreview:evidence.bodyPreview,screenedAt:Date.now(),inputUrl:a.url,title,url,...(a.via?{via:a.via}:{}),publication:publication(a.source),source:creditedSource(p.html,a.source),date,category:a.category,language,...(summary?{summary}:{})};
   }catch{return null}
  };
 
@@ -955,7 +965,10 @@ export default async function news(request){
 function publish({time,language,checked,results},hidden){
  checked=checked.filter(a=>a&&fresh(a)&&a.language===language);
 
- const articles=balancedPublish(checked.filter(a=>!hidden.has(a.publication)&&!hidden.has(a.via)).sort(compare).map(({inputUrl,screenedAt,context,bodyPreview,clues,...a})=>a));
+ const articles=balancedPublish(checked.filter(a=>!hidden.has(a.publication)&&!hidden.has(a.via)).sort(compare).map(row=>{
+  const {inputUrl,screenedAt,story,context,bodyPreview,clues,...a}=row;
+  return {...a,revision:revision(row)};
+ }));
  const ttl=Math.max(0,Math.min(120,Math.floor((time+3600000-Date.now())/1000),...articles.map(a=>Math.floor((a.date+articleMaxAge(a.category)-Date.now())/1000))));
  const response={statusCode:200,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'public,max-age='+Math.min(60,ttl),'Netlify-CDN-Cache-Control':'public,max-age='+ttl+',durable','Netlify-Vary':'query=category|language|exclude','X-Content-Type-Options':'nosniff'},body:JSON.stringify({language,articles,checked:time,excluded:checked.length-articles.length,sources:results.filter(r=>!hidden.has(publication(r.source)))})};
  if(hidden.size)response.headers['Cache-Control']=response.headers['Netlify-CDN-Cache-Control']='private,no-store';
