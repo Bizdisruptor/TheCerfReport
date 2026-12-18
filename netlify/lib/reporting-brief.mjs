@@ -1,3 +1,4 @@
+import {correctedBrief} from './brief-corrections.mjs';
 import {fresh,originOf,sameStory} from '../functions/cerf-news.mjs';
 import {rankedPassages} from '../functions/refresh-briefs.mjs';
 import {validRecord} from './records.mjs';
@@ -14,7 +15,7 @@ export function screenedLead(a,hidden,now){
 function kind(text){
  if(/\b(alleg\w*|accus\w*|claims?|charges?|charged|indict\w*|lawsuit|suspect\w*|acusa\w*|alega\w*|accusé\w*|allègue\w*)\b/iu.test(text))return 'claim';
  if(/\b(unclear|unconfirmed|uncertain|unknown|unproven|unresolved|no evidence|could not confirm|se desconoce|incierto|incertain|inconnu)\b/i.test(text))return 'uncertain';
- if(/\b(estimate\w*|forecasts?|predict\w*|projected|expects?|could|may|might|prevé|podría|pourrait|prévoit)\b/i.test(text))return 'estimate';
+ if(/\b(estimate\w*|forecast(?:s|ed)?|outlook|guidance|predict\w*|projected|expects?|could|may|might|prevé|podría|pourrait|prévoit)\b/i.test(text))return 'estimate';
  return 'report';
 }
 
@@ -30,6 +31,39 @@ function excerpt(a){
    !/^(?:it|they|this|he|she|we)\b|\.\.\.|…|subscribe|read more/i.test(t));
  if(!text||text===a.title)return {kind:'headline',text:a.title};
  return {kind:kind(text),text};
+}
+
+// Prefer a concrete outcome to guidance. A useful second excerpt should
+// explain the change, compare it with a baseline, or give a distinct outlook.
+function role(text){
+ if(kind(text)==='estimate')return 'outlook';
+ if(/\b(traditionally|normally|typically|historically|compared (?:with|to)|previously|on average)\b/i.test(text))return 'comparison';
+ if(/\b(because|driven by|due to|as a result|led to|prompted|triggered)\b/i.test(text))return 'cause';
+ if(/\b(rose|fell|grew|jumped|dropped|beat|missed|increased|declined|reported|earned|recorded|voted|approved|rejected|extended)\b/i.test(text))return 'outcome';
+ return 'detail';
+}
+function distinct(left,right){
+ const terms=text=>new Set(text.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu)||[]);
+ const a=terms(left),b=terms(right);
+ const overlap=[...a].filter(t=>b.has(t)).length;
+ return Math.min(a.size,b.size)-overlap>=2&&overlap<.7*Math.min(a.size,b.size);
+}
+function singleReport(a,first){
+ if(a.language!=='en'||first.kind==='headline')return first;
+ const options=rankedPassages(a).map(({text,score})=>{
+  const type=role(text);
+  const weight={outcome:6,comparison:4,cause:4,detail:0,outlook:-6}[type];
+  const measured=/\b(?:\d+|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:times|hours?|days?|weeks?|months?|years?)\b/i.test(text);
+  return {text,type,rank:score+weight+(measured?3:0)+(text===a.summary?.text?0:2)};
+ }).filter(p=>p.text!==a.title&&(!a.summary?.text||p.text===a.summary.text||distinct(p.text,a.summary.text)))
+ .sort((l,r)=>r.rank-l.rank);
+ if(!options.length)return first;
+ const lead=options[0];
+ const second=options.slice(1).find(p=>p.type!==lead.type&&(p.type!=='detail'||lead.text===a.summary?.text)&&
+  p.text!==a.summary?.text&&distinct(p.text,lead.text));
+ const point={text:lead.text,kind:kind(lead.text),citation:1};
+ if(second)point.context={kind:kind(second.text),text:second.text};
+ return point;
 }
 
 export function reportingBrief(lead,articles,records,now){
@@ -64,6 +98,7 @@ export function reportingBrief(lead,articles,records,now){
   }
   if(sources.length-start!==group.length){sources.length=start;points.length=start}
  }
+ if(sources.length===1)points[0]=singleReport(lead,points[0]);
  const item={url,title,date,category,language,brief:{format:'reporting-v1',points,sources}};
  if(!validBrief(item,[],now))throw Error('Invalid reporting Brief');
  return item;
@@ -75,7 +110,7 @@ export function readerItem(item,hidden,now){
  if(!item||!validBrief(item,[],now))return;
  const {sources,points}=item.brief;
  if(hidden.includes(sources[0].name))return;
- if(!sources.some(s=>hidden.includes(s.name)))return item;
+ if(!sources.some(s=>hidden.includes(s.name)))return correctedBrief(item);
  const lead={...sources[0],title:item.title};
  return {...item,brief:{format:'reporting-v1',sources:[lead],points:[{
   text:points[0].text,kind:points[0].kind||kind(points[0].text),citation:1

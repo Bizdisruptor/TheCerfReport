@@ -119,7 +119,20 @@ header #signed-in,header #login-open{background:transparent;color:#fff;border-co
 .consolidated .brief-sources div{margin-top:7px}
 .consolidated .brief-sources span{display:block;font:12px/1.45 system-ui;margin-top:2px}
 .consolidated .brief-disclosure{font:11px/1.5 system-ui;margin-top:14px}
-</style></head><body><header><div class="news-masthead"><button type="button" id="signed-in" hidden>Signed in</button><div id="account-actions" hidden><button type="button" id="register-open">Register for free</button><button type="button" id="login-open">Sign in</button></div><div class="news-brand"><h1><a href="/">The Cerf <span>Report</span></a></h1><p>News Without Barriers</p></div><a class="original-articles" href="/">Exclusive Articles &amp; Analysis <span aria-hidden="true">→</span></a></div></header><nav id="nav" aria-label="News categories"></nav><main class="wrap"><div class="tools"><input id="search" type="search" placeholder="Search headlines or publishers" aria-label="Search headlines"><button id="refresh">Refresh</button><button id="preferences-toggle" type="button" aria-expanded="false" aria-controls="preferences">Settings</button><span id="sources-label" hidden></span><span id="current-language" hidden>(English only)</span>
+#brief-help{margin-left:8px;vertical-align:middle;border:1px solid #d9b65a;color:#f5d782;background:transparent;border-radius:50%;width:30px;height:30px;padding:0;font:bold 19px Georgia,serif}
+#brief-help:hover{background:#d9b65a;color:#171510}
+#brief-guide{width:min(420px,82vw);box-sizing:border-box;border:0;border-top:4px solid #c8391a;padding:24px;background:#faf8f4;color:#172e43;text-align:left}
+#brief-guide::backdrop{background:rgba(15,14,13,.55)}
+#brief-guide h2{font:700 25px Georgia,serif;margin:0}
+#brief-guide p{font:16px/1.5 Georgia,serif;margin:14px 0}
+#brief-guide button{background:#172e43;color:white;border:0;min-height:40px;padding-inline:20px}
+</style></head><body><header><div class="news-masthead"><button type="button" id="signed-in" hidden>Signed in</button><div id="account-actions" hidden><button type="button" id="register-open">Register for free</button><button type="button" id="login-open">Sign in</button></div><div class="news-brand"><h1><a href="/">The Cerf <span>Report</span></a></h1><p>News Without Barriers<button type="button" id="brief-help" aria-label="What is a Cerf Brief?" aria-haspopup="dialog" aria-controls="brief-guide">?</button></p></div><a class="original-articles" href="/">Exclusive Articles &amp; Analysis <span aria-hidden="true">→</span></a></div></header><dialog id="brief-guide" aria-labelledby="brief-guide-title">
+<h2 id="brief-guide-title">What is a Cerf Brief?</h2>
+<p>A Cerf Brief looks beyond the headline. It draws on reporting and original documents to explain what happened, who’s affected and how the news compares with earlier events.</p>
+<p>Some stories have only one report or a few confirmed details. When the evidence is thin, the Brief stays short and may leave questions unanswered.</p>
+<p>Follow the numbered links to check the sources. “Single report” means the Brief draws on one news outlet.</p>
+<form method="dialog"><button>Close</button></form>
+</dialog><nav id="nav" aria-label="News categories"></nav><main class="wrap"><div class="tools"><input id="search" type="search" placeholder="Search headlines or publishers" aria-label="Search headlines"><button id="refresh">Refresh</button><button id="preferences-toggle" type="button" aria-expanded="false" aria-controls="preferences">Settings</button><span id="sources-label" hidden></span><span id="current-language" hidden>(English only)</span>
 
 </div><section id="preferences" hidden aria-label="Settings">
 <h2 class="settings-title">Settings</h2>
@@ -195,6 +208,7 @@ header #signed-in,header #login-open{background:transparent;color:#fff;border-co
 const cats={political:'US Politics',world:'World News',finance:'Markets',business:'Business',technology:'Technology',science:'Science',health:'Health',sports:'Sports',mountain_biking:'Mountain Biking',snowboarding:'Snowboarding',farming:'Farming'};
 const defaults=['political','world','finance','business','technology','science','health'];
 const $=id=>document.getElementById(id);let data={},briefs={generatedAt:0,items:[]},seq=0;const selected=location.pathname.split('/')[2];
+$('brief-help').onclick=()=>$('brief-guide').showModal();
 const PREF='cerf-news-topics-v1';
 function storedTopics(){try{const x=JSON.parse(localStorage.getItem(PREF));if(Array.isArray(x))return Object.keys(cats).filter(k=>x.includes(k))}catch{}return [...defaults]}
 const LANGUAGE='cerf-news-language-v1';
@@ -362,14 +376,15 @@ function story(a){
    const labels={claim:'Allegation or claim',estimate:'Estimate or outlook',uncertain:'What remains unclear',record:'Primary record',headline:'Headline only',report:'Reported detail'};
    for(const point of s.points){
     const i=point.citation-1,source=s.sources[i];
-    panel.append(node('h3',source.name+' · '+labels[point.kind]));
-    const p=node('p');p.className='brief-field';
-    p.append(document.createTextNode(point.text+' '),citation(source,i,true));panel.append(p);
+    for(const detail of [point,point.context].filter(Boolean)){
+     panel.append(node('h3',source.name+' · '+(detail===point.context&&detail.kind==='report'?'Context':labels[detail.kind])));
+     const p=node('p');p.className='brief-field';
+     p.append(document.createTextNode(detail.text+' '),citation(source,i,true));panel.append(p);
+    }
    }
    const gaps=[];
    if(s.points[0].kind==='headline')gaps.push('Only the headline was available from the original publisher.');
    if(s.points.some(p=>p.kind==='claim'))gaps.push('A claim or charge alone does not establish what happened.');
-   if(s.points.some(p=>p.kind==='estimate'))gaps.push('The eventual outcome may differ from the projection.');
    if(gaps.length)panel.append(node('h3','What remains open'),node('p',gaps.join(' ')));
   }else{
   const questions=['What’s happening beneath the headline?','Who benefits or pays, and how much?','What do earlier events and records show?','What remains unproven?'];
@@ -392,7 +407,7 @@ function story(a){
   });
   panel.append(sources);
   const grouping=a.brief.grouping==='editorial'?'Editorial rules grouped the evidence.':'AI grouped the evidence.';
-  const disclosure=node('p',s.reporting?'Excerpts are attributed to the sources above. Select a citation to read the original.':grouping+' Editorial checks retain required records. Numbers link to the underlying reports and records. Older records provide background on current reporting.');
+  const disclosure=node('p',s.reporting?'Details are attributed to the sources above. Select a citation to read the original.':grouping+' Editorial checks retain required records. Numbers link to the underlying reports and records. Older records provide background on current reporting.');
   disclosure.className='brief-disclosure';panel.append(disclosure);
  }
  else if(s.items){const list=node('ul');for(const item of s.items)list.append(node('li',item));panel.append(list)}
@@ -499,7 +514,7 @@ const newsBuild='';
 const resumeKey='cerf-news-resume';
 let checkingBuild=false;
 function canUpdateNews(){
- return !document.hidden&&$('preferences').hidden&&!$('refresh').disabled&&
+ return !document.hidden&&!$('brief-guide')?.open&&$('preferences').hidden&&!$('refresh').disabled&&
   !document.activeElement?.matches('input,textarea,select,[contenteditable]')&&
   ![...briefMessages.values()].includes('pending');
 }

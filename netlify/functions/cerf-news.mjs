@@ -621,8 +621,16 @@ export function assess(html,url,status=200,category='political',evidence) {
   evidence.language=destinationLanguage($,news,long);
   evidence.clues=clues($,long);
   // Short, complete sentences only. Keep excerpts out of public news responses.
-  evidence.context=[...new Intl.Segmenter('en',{granularity:'sentence'}).segment(long.slice(0,12000))]
-   .map(x=>x.segment.trim()).filter(t=>/^[A-Z0-9].*[.!?]$/.test(t)&&!/[\[\]{}]/.test(t)&&t.length>=55&&t.split(/\s+/).length<=25&&!/subscribe|newsletter|sign up|click here|read more|advertisement/i.test(t)).slice(0,36);
+  // ICU sometimes splits names at initials ("George H.W. Bush").
+  // Merge before applying the word limit so neither fragment can be ranked.
+  const sentences=[];
+  for(const {segment} of new Intl.Segmenter('en',{granularity:'sentence'}).segment(long.slice(0,12000))){
+   if(/(?:\b[A-Z]\.|\b(?:Dr|Mr|Mrs|Ms|Prof|Sen|Rep|Gen|Adm|Lt|Col|Capt)\.)\s*$/.test(sentences.at(-1)||'')){
+    sentences[sentences.length-1]+=segment;
+   }else sentences.push(segment);
+  }
+  evidence.context=sentences
+   .map(x=>x.trim()).filter(t=>/^[A-Z0-9].*[.!?]$/.test(t)&&!/[\[\]{}]/.test(t)&&t.length>=55&&t.split(/\s+/).length<=25&&!/subscribe|newsletter|sign up|click here|read more|advertisement/i.test(t)).slice(0,36);
  }
  return 'screened';
 }

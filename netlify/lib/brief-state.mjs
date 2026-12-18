@@ -18,6 +18,9 @@ export function validBrief(item,hidden,now){
   if(!s?.origin||!s.name||!s.title||hidden.includes(s.name)||(s.primary?!validRecord({...s,text:points[i]?.text},now):!fresh(s,now))||origins.has(s.origin)||links.has(s.url))return false;
   try{const url=new URL(s.url);if(url.protocol!=='https:'||url.username||url.password||url.port)return false}catch{return false}
   origins.add(s.origin);links.add(s.url);
+  const detail=points[i]?.context;
+  if(detail!==undefined&&(!reporting||sources.length!==1||!['report','claim','estimate','uncertain'].includes(detail?.kind)||
+     typeof detail.text!=='string'||!detail.text.trim()||detail.text.length>300||detail.text===points[i].text))return false;
   if(reporting&&(!!s.primary!==(points[i].kind==='record')||
      (points[i].kind==='headline'&&points[i].text!==s.title)))return false;
   return points[i]?.citation===i+1&&typeof points[i].text==='string'&&!!points[i].text.trim();
