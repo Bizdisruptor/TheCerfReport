@@ -298,3 +298,27 @@ test('a story losing eligibility while open falls back to its labeled publisher 
  assert.deepEqual([...briefs.eligible],[extra.url]);
  assert.equal(briefs.items.length,0);
 });
+
+test('separate stories retain scheduled, cached and Generate Brief controls after merging headlines',async()=>{
+ const {readFileSync}=await import('node:fs'),vm=await import('node:vm');
+ const page=readFileSync(new URL('../news/index.html',import.meta.url),'utf8');
+ const match=vm.runInNewContext(page.slice(page.indexOf('const duplicateStop='),page.indexOf('function render(){'))+';matchBriefs');
+ const first={...article,brief};
+ const second={...article,title:'Districts open transit service',url:'https://a.example/transport'};
+ const third={...article,title:'Coastal towns prepare for flooding',url:'https://b.example/weather'};
+ const duplicate={...third,url:'https://c.example/forecast'};
+ const cache={...second,brief:{...brief,sources:[{...brief.sources[0],title:second.title,url:second.url},...brief.sources.slice(1)]}};
+ const edition={items:[first],cached:[cache],eligible:[third.url]};
+ const rows=[article,second,duplicate,third];
+ const {all,featured}=match(rows,edition,[]);
+ assert.equal(all.length,3);
+ assert.equal(featured.length,1);
+ assert.equal(all[0].brief,brief);
+ assert.equal(all[1].brief,cache.brief);
+ assert.equal(all[2].url,third.url);
+ assert.ok(all[2].canGenerate);
+ assert.equal(match(rows,null,[]).all.some(a=>a.brief||a.canGenerate),false);
+ assert.equal(match(rows,edition,['BBC']).all.some(a=>a.brief),false);
+ assert.equal(match([extra],{cached:[cache]},[]).all[0].brief,cache.brief);
+ assert.equal(match([{...extra,title:'A different headline'}],{cached:[cache]},[]).all[0].brief,undefined);
+});

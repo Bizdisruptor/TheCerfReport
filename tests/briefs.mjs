@@ -99,3 +99,13 @@ test('custody status outranks a routine reaction in a criminal case',()=>{
  const [candidate]=buildCandidates([a],now);
  assert.equal(candidate.evidence[0].label,'Custody status');
 });
+
+test('different angles on a verified hearing corroborate without grouping unrelated events',()=>{
+ const clues={entities:['Lutnick','Nvidia','Megaspeed'],links:[],exports:true};
+ const a={...article('Lutnick defends chip exports at Senate Banking Committee hearing','https://npr.org/a','NPR','business','The license allowed Nvidia to sell advanced chips to several new buyers.'),clues};
+ const b={...article('Lutnick testimony leaves senators frustrated','https://nbcnews.com/b','NBC','finance','Lutnick told the Senate Banking Committee that customs officials blocked several shipments.'),clues};
+ assert.equal(buildCandidates([a,b],now,true).length,2);
+ for(const other of [{...b,clues:{...clues,exports:false}},{...b,summary:{text:'Lutnick told the House Rules Committee that customs officials blocked several shipments.'}},{...b,date:now-40*3600000}]){
+  assert.equal(buildCandidates([a,other],now,true).length,0);
+ }
+});

@@ -407,26 +407,43 @@ function curated(all){
  for(const a of ranked)if(selected.length<8)take(a,true);
  return selected;
 }
+// Attach Briefs before merging cross-desk duplicates. Keep the actual
+// eligible URL, so a click can only request the screened article.
+function matchBriefs(candidates,edition,hidden){
+ const visible=item=>Array.isArray(item?.brief?.sources)&&!item.brief.sources.some(s=>hidden.includes(s.name));
+ const scheduled=(edition?.items||[]).filter(visible);
+ const cached=(edition?.cached||[]).filter(visible);
+ const all=[];
+ const priority=a=>a.scheduled?4:a.brief?3:a.canGenerate?2:1;
+ const origin=x=>/^(AP|Reuters) via /.exec(x.source)?.[1]||x.publication;
+ for(const candidate of candidates){
+  const a={...candidate};
+  const exact=item=>item.url===a.url&&item.title===a.title;
+  const cites=item=>item.brief.sources.some(s=>!s.primary&&s.url===a.url&&s.title===a.title);
+  const direct=scheduled.find(exact)||cached.find(exact);
+  const item=direct||scheduled.find(cites)||cached.find(cites);
+  if(item){
+   a.brief=item.brief;
+   if(scheduled.includes(item))a.scheduled=item;
+  }else if(edition?.eligible?.includes(a.url))a.canGenerate=true;
+  const index=all.findIndex(other=>nearDuplicate(a,other));
+  if(index<0){all.push(a);continue}
+  const other=all[index];
+  const outlets=new Set([origin(other),origin(a),...(other.relatedSources||[]),...(a.relatedSources||[])]);
+  const keep=priority(a)>priority(other)?a:other;
+  keep.corroboration=outlets.size;
+  keep.relatedSources=[...outlets].filter(source=>source!==origin(keep)).slice(0,4);
+  all[index]=keep;
+ }
+ return {all,featured:scheduled.map(item=>all.find(a=>a.scheduled===item)).filter(Boolean)};
+}
 function render(){
  const q=$('search').value.toLowerCase().trim(),sections=[],candidates=[];
  for(const k of keys){const d=data[k];for(const a of d?.articles||[])if(valid(a)&&(a.title+' '+a.source).toLowerCase().includes(q))candidates.push(a)}
  candidates.sort((a,b)=>storyRank(b)-storyRank(a)||b.date-a.date);
- const all=[];for(const a of candidates){const match=all.find(other=>nearDuplicate(a,other));if(match){const origin=x=>/^(AP|Reuters) via /.exec(x.source)?.[1]||x.publication;const outlets=new Set([origin(match),origin(a),...(match.relatedSources||[]),...(a.relatedSources||[])]);match.corroboration=outlets.size;match.relatedSources=[...outlets].filter(source=>source!==origin(match)).slice(0,4)}else all.push({...a})}
- const aiPicks=[];
- if(readerSession?.ready&&language==='en'){
-  for(const a of all){
-   a.canGenerate=briefs.eligible?.includes(a.url);
-   const cached=briefs.cached?.find(item=>item.url===a.url&&item.title===a.title);
-   if(cached?.brief?.sources?.every(s=>!hiddenSources.includes(s.name)))a.brief=cached.brief;
-  }
-  for(const item of briefs.items||[]){
-   const sources=item?.brief?.sources;
-   if(!Array.isArray(sources)||sources.some(s=>hiddenSources.includes(s.name)))continue;
-   // Cross-desk deduplication may have chosen another cited headline.
-   const match=all.find(a=>!a.brief&&sources.some(s=>s.url===a.url&&s.title===a.title));
-   if(match){match.brief=item.brief;if(!q&&keys.length>1)aiPicks.push(match)}
-  }
- }
+ const edition=readerSession?.ready&&language==='en'?briefs:null;
+ const {all,featured:scheduled}=matchBriefs(candidates,edition,hiddenSources);
+ const aiPicks=!q&&keys.length>1?scheduled:[];
  for(const k of keys){const d=data[k],list=all.filter(a=>a.category===k);sections.push({k,d,list})}
  const usingAI=aiPicks.length>0,picks=!q&&keys.length>1?(usingAI?[...aiPicks,...curated(all).filter(a=>!aiPicks.includes(a))].slice(0,8):curated(all)):[],lead=picks[0]||null,featured=new Set(picks.map(a=>a.url));
  $('lead').replaceChildren();$('lead').hidden=!lead;if(lead)$('lead').append(node('small','TOP STORY'),story(lead));

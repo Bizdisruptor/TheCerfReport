@@ -171,12 +171,31 @@ export async function research(candidates,{store,cacheKey='primary-research-v2',
   requests.set(url,task);return task;
  }
  const cache=await store?.get(cacheKey,{type:'json'})||{};
+ // Only indexed exhibits have a reviewed, article-independent extraction.
+ // Other records (including SEC passages) stay tied to the original topic.
+ const exhibits=new Map();
+ if(cacheOnly)for(const entry of Object.values(cache)){
+  if(entry.until<=now)continue;
+  for(const record of entry.records){
+   if(validRecord(record,now)&&(!exhibits.has(record.url)||record.checkedAt>exhibits.get(record.url).checkedAt))
+    exhibits.set(record.url,record);
+  }
+ }
  const next={};
  for(const c of candidates){
   const hints=c.clues||{},entities=hints.entities||[],links=hints.links||[];
   const key=createHash('sha256').update(JSON.stringify([c.title,c.url,hints])).digest('hex');
-  if(cache[key]?.until>now){next[key]=cache[key];c.records=cache[key].records.filter(r=>validRecord(r,now));continue}
-  if(cacheOnly||requests.size>=limit||Date.now()>=deadline)continue;
+  const hit=cache[key]?.until>now;
+  if(hit||cacheOnly){
+   if(hit)next[key]=cache[key];
+   c.records=hit?cache[key].records.filter(r=>validRecord(r,now)):[];
+   if(cacheOnly)for(const url of indexedLinks(c)){
+    const record=exhibits.get(url);
+    if(record&&c.records.length<6&&!c.records.some(r=>r.url===url||r.name===record.name))c.records.push(record);
+   }
+   continue;
+  }
+  if(requests.size>=limit||Date.now()>=deadline)continue;
   const topic=[c.title,...c.evidence.map(e=>e.description)].join(' ');
   const indexed=indexedLinks(c);
   // Long pages and roundups often mention unrelated businesses elsewhere.

@@ -69,3 +69,25 @@ test('reader eligibility uses only the background record cache, even on a miss',
  assert.equal(reads,1);
  assert.equal(cache.size,1);
 });
+
+test('only independently matched reviewed exhibits can cross article cache keys',async()=>{
+ const {hearing}=await import('../netlify/lib/deeper.mjs');
+ const record={name:'Hearing',title:'Committee testimony',url:hearing,date:now,checkedAt:now,text:'The license does not establish who received the final shipment.'};
+ const cache={previous:{until:now+1000,records:[record,{...record,url,name:'Unrelated'}]}};
+ const store={get:async()=>cache};
+ const matching={...row(),clues:{entities:['Nvidia','Megaspeed'],exports:true}};
+ const unrelated=row();
+ await research([matching,unrelated],{store,now,cacheOnly:true});
+ assert.deepEqual(matching.records,[record]);
+ assert.deepEqual(unrelated.records,[]);
+ cache.previous.until=now;
+ await research([matching],{store,now,cacheOnly:true});
+ assert.deepEqual(matching.records,[]);
+});
+
+test('a company mentioned outside the story cannot trigger an unrelated filing lookup',async()=>{
+ const c={...row(),clues:{entities:['Sampletech'],finance:true,exports:true}};
+ const result=await research([c],{now,read:async()=>{throw Error('unexpected lookup')}});
+ assert.equal(result.requests,0);
+ assert.deepEqual(c.records,[]);
+});
