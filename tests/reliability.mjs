@@ -404,3 +404,36 @@ test('provider outage falls back to sourced excerpts under a single reservation'
  assert.equal((await store.read()).count,1);
  assert.equal((await store.read()).spent,1000);
 });
+
+test('a lost POST response recovers a single-source Brief by lead URL after a headline edit',async()=>{
+ const {readFileSync}=await import('node:fs'),vm=await import('node:vm');
+ const page=readFileSync(new URL('../news/index.html',import.meta.url),'utf8');
+ const item={...article,brief:{format:'reporting-v1',sources:[brief.sources[0]],
+  points:[{kind:'report',text:article.summary.text,citation:1}]}};
+ const revised={...article,title:'Trade talks end on Monday'};
+ const calls=[],briefs={items:[]};
+ const context={briefs,seq:1,URL,render(){},setTimeout:fn=>fn(),readerSession:{fetch:async(url,opts)=>{
+  calls.push(opts.method||'GET');
+  if(opts.method==='POST')throw Error('Connection reset');
+  return Response.json({item});
+ }}};
+ const ui=vm.runInNewContext(page.slice(page.indexOf('const openSummaries='),page.indexOf('function render(){'))+';({requestBrief,openSummaries,matchBriefs})',context);
+ await ui.requestBrief(revised);
+ assert.deepEqual(calls,['POST','GET']);
+ assert.ok(ui.openSummaries.has('brief:'+article.url));
+ assert.deepEqual(ui.matchBriefs([revised],briefs,[]).all[0].brief,item.brief);
+});
+
+test('a newer Brief format prompts a reload without repeating generation',async()=>{
+ const {readFileSync}=await import('node:fs'),vm=await import('node:vm');
+ const page=readFileSync(new URL('../news/index.html',import.meta.url),'utf8');
+ let calls=0;
+ const context={briefs:{items:[]},seq:1,URL,render(){},readerSession:{fetch:async()=>{
+  calls++;
+  return Response.json({},{headers:{'X-Cerf-Brief-Version':'99'}});
+ }}};
+ const ui=vm.runInNewContext(page.slice(page.indexOf('const openSummaries='),page.indexOf('const duplicateStop='))+';({requestBrief,briefMessages})',context);
+ await ui.requestBrief(article);
+ assert.equal(calls,1);
+ assert.equal(ui.briefMessages.get(article.url),'update');
+});

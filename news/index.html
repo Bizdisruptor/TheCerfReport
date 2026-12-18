@@ -257,43 +257,67 @@ const openSummaries=new Set();
 const briefMessages=new Map();
 const briefStatus={
  pending:'Generating Brief…',
- error:'Brief unavailable. Please retry.',
+ error:'Couldn’t reach the Brief service. Try again.',
+ update:'Reload this page to open the latest Brief format.',
  expired:'Session expired. Reload and sign in to continue.',
  daily:'Daily Brief limit reached.',
  monthly:'Monthly Brief budget reached.'
 };
+const briefVersion=4;
+function needsBriefUpdate(response){
+ return Number(response.headers?.get('X-Cerf-Brief-Version'))>briefVersion;
+}
 async function requestBrief(article){
  const n=seq,url=article.url,send=readerSession.fetch;
  briefMessages.set(url,'pending');
  render();
- try{
-  let response=await send('/news/briefs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url}),cache:'no-store'});
-  for(let i=0;response.status===202&&i<16;i++){
-   await new Promise(resolve=>setTimeout(resolve,2000));
+ // A lost response can still mean a completed generation. Recover from
+ // shared storage without submitting another generation request.
+ let recovering=false;
+ for(let attempt=0;attempt<=30;attempt++){
+  if(attempt){
+   await new Promise(resolve=>setTimeout(resolve,recovering?500:2000));
    if(n!==seq)return;
-   response=await send('/news/briefs?url='+encodeURIComponent(url),{cache:'no-store'});
   }
-  const result=await response.json();
-  if(n!==seq)return;
-  if(response.status===200&&result.item?.url===url&&result.item.title===article.title&&summaryData(result.item)?.kind==='cerf-brief'){
+  try{
+   const response=attempt
+    ?await send('/news/briefs?url='+encodeURIComponent(url),{cache:'no-store'})
+    :await send('/news/briefs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url}),cache:'no-store'});
+   if(n!==seq)return;
+   if(response.status===401){briefMessages.set(url,'expired');break}
+   if(needsBriefUpdate(response)){briefMessages.set(url,'update');break}
+   if(response.status===202){recovering=false;continue}
+   if(response.status===422){
+    if(recovering)break;
+    briefMessages.delete(url);
+    (briefs.unavailable??=new Set()).add(url);
+    if(summaryData(article))openSummaries.add('summary:'+url);
+    break;
+   }
+   const result=await response.json();
+   if(n!==seq)return;
+   if(response.status===429&&['daily','monthly'].includes(result.reason)){
+    briefs.limit=result.reason;
+    briefMessages.delete(url);
+    break;
+   }
+   if(response.status!==200||result.item?.url!==url||result.item.brief?.sources?.[0]?.url!==url)throw Error();
+   if(summaryData(result.item)?.kind!=='cerf-brief'){briefMessages.set(url,'update');break}
    (briefs.cached??=[]).push(result.item);
    openSummaries.add('brief:'+url);
    briefMessages.delete(url);
-  }else if(response.status===401){
-   briefMessages.set(url,'expired');
-  }else if(response.status===429){
-   briefs.limit=result.reason;
-   briefMessages.delete(url);
-  }else if(response.status===422){
-   // The desk may have changed while this page was open.
-   briefMessages.delete(url);
-   (briefs.unavailable??=new Set()).add(url);
-   if(summaryData(article))openSummaries.add('summary:'+url);
-  }else throw Error();
- }catch{
-  if(n===seq)briefMessages.set(url,'error');
+   break;
+  }catch{
+   if(n!==seq)return;
+   if(recovering)break;
+   recovering=true;
+  }
  }
- if(n===seq)render();
+ if(briefMessages.get(url)==='pending'){
+  briefMessages.set(url,'error');
+  if(summaryData(article))openSummaries.add('summary:'+url);
+ }
+ render();
 }
 let summarySequence=0;
 function summaryData(a){
@@ -382,7 +406,13 @@ function story(a){
  meta.append(button);n.append(panel);
  }
  if(a.canGenerate&&!a.brief){
-  const state=briefMessages.get(a.url)||briefs.limit;
+  const state=briefMessages.get(a.url)||(briefs.update?'update':briefs.limit);
+  if(state==='update'){
+   const reload=node('button','Reload page');
+   reload.type='button';reload.className='summary-toggle';
+   reload.onclick=()=>location.reload();
+   meta.append(reload);
+  }
   if(!state||state==='error'){
    const button=node('button','Generate Brief');
    button.type='button';button.className='summary-toggle cerf-brief';
@@ -436,7 +466,8 @@ function matchBriefs(candidates,edition,hidden){
  const origin=x=>/^(AP|Reuters) via /.exec(x.source)?.[1]||x.publication;
  for(const candidate of candidates){
   const a={...candidate};
-  const exact=item=>item.url===a.url&&item.title===a.title;
+  // The server keys a Brief by its lead URL. Publishers can edit the headline.
+  const exact=item=>item.url===a.url&&item.brief.sources[0]?.url===a.url;
   const cites=item=>item.brief.sources.some(s=>!s.primary&&s.url===a.url&&s.title===a.title);
   const direct=scheduled.find(exact)||cached.find(exact);
   const item=direct||scheduled.find(cites)||cached.find(cites);
@@ -475,7 +506,21 @@ async function load(){
  const n=++seq;$('refresh').disabled=true;$('status').classList.add('loading');$('status').textContent='We are loading the news just for you…';
  const newsLoads=keys.map(async k=>{try{const r=await fetch('/news/api?category='+encodeURIComponent(k)+'&language='+language+'&v=20261216b'+(hiddenSources.length?'&exclude='+encodeURIComponent(hiddenSources.join(',')):''));if(!r.ok)throw Error();const d=await r.json();if(d.language!==language||!Array.isArray(d.articles))throw Error();if(n===seq){data[k]=d;render()}}catch{if(n===seq){data[k]={error:true};render()}}});
  briefs={generatedAt:0,items:[]};
- const briefLoad=readerSession?.ready?async()=>{try{const r=await readerSession.fetch('/news/briefs?v=4',{cache:'no-store'});if(r.status===401&&n===seq){briefs.expired=true;return}if(!r.ok)throw Error();const d=await r.json();if(n===seq&&Number.isFinite(d.generatedAt)&&Array.isArray(d.items))briefs=d}catch{if(n===seq)briefs={generatedAt:0,items:[]}}}:async()=>{};
+ const briefLoad=async()=>{
+  if(!readerSession?.ready)return;
+  try{
+   const r=await readerSession.fetch('/news/briefs?v='+briefVersion,{cache:'no-store'});
+   if(n!==seq)return;
+   if(r.status===401){briefs.expired=true;return}
+   if(needsBriefUpdate(r)){briefs.update=true;return}
+   if(!r.ok)return;
+   const d=await r.json();
+   if(n!==seq||!Number.isFinite(d.generatedAt)||!Array.isArray(d.items))return;
+   // A click may complete before this earlier edition request returns.
+   const cached=new Map([...(d.cached||[]),...(briefs.cached||[])].map(item=>[item.url,item]));
+   briefs={...briefs,...d,cached:[...cached.values()],limit:briefs.limit||d.limit};
+  }catch{ /* Preserve any Briefs already opened during this load. */ }
+ };
  await Promise.all([...newsLoads,briefLoad()]);if(n===seq)render();
  if(n===seq){const visible=keys.map(k=>data[k]).filter(Boolean),articles=visible.flatMap(d=>d.articles||[]).filter(valid),count=new Set(articles.map(a=>a.url)).size,checks=visible.map(d=>d.checked).filter(Number.isFinite),failed=visible.filter(d=>d.error||d.sources?.length&&d.sources.every(s=>s.state==='unavailable')).length;
  $('status').classList.remove('loading');
