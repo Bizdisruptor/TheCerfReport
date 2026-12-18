@@ -133,7 +133,9 @@ test('a related card cannot truncate the funding terms or supply the threshold',
  const lead={...article,title};
  assert.equal(assess(html,article.url,200,'political',lead),'screened');
  const b=make(lead).brief;
- assert.match(b.changed,/two-year.*states.*SNAP/);
+ assert.match(b.changed,/80 to 20.*two-year delay/);
+ assert.match(b.why,/states will be required to pay/);
+ assert.match(b.changed+' '+b.why+' '+b.uncertain,/SNAP/);
  assert.match(b.why,/7%/);
  assert.match(b.uncertain,/eligibility/);
  assert.doesNotMatch(JSON.stringify(lead.story),/95%/);
@@ -151,7 +153,7 @@ test('a veto override explains enforcement, both votes and a potential challenge
  ]};
  const b=make(lead).brief;
  assert.match(b.changed,/410.*97/);
- assert.match(b.why,/release of agency files.*can sue/);
+ assert.match(b.changed+' '+b.why,/release of agency files.*can sue/);
  assert.match(b.uncertain,/Jane Doe.*could/);
  lead.story.pop();
  assert.equal(make(lead).brief.uncertain,undefined);

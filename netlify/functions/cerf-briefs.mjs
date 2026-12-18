@@ -24,7 +24,7 @@ export async function deskArticles(store,now,hit){
 export async function serveBriefs(request,read,options={}){
  const reply=(data,status=200)=>Response.json(data,{status,headers:{
   'Cache-Control':'private, no-store','Netlify-CDN-Cache-Control':'no-store',
-  'X-Cerf-Brief-Version':'8','Vary':'Cookie','X-Content-Type-Options':'nosniff'
+  'X-Cerf-Brief-Version':'9','Vary':'Cookie','X-Content-Type-Options':'nosniff'
  }});
  const post=request.method==='POST';
  if(!post&&request.method!=='GET')return reply({},405);
@@ -50,6 +50,7 @@ export async function serveBriefs(request,read,options={}){
   const leads=new Map(articles.map(a=>[a.url,a]));
   const visible=item=>{
    const a=leads.get(item?.url);
+   if(store&&!a)return;
    if(a&&(!screenedLead(a,hiddenSources,now)||revision(a)!==item.revision))return;
    if(validBrief(item,hiddenSources,now,a))return item;
   };

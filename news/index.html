@@ -277,7 +277,7 @@ const briefStatus={
  daily:'Daily Brief limit reached.',
  monthly:'Monthly Brief budget reached.'
 };
-const briefVersion=8;
+const briefVersion=9;
 function needsBriefUpdate(response){
  return Number(response.headers?.get('X-Cerf-Brief-Version'))>briefVersion;
 }

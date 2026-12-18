@@ -645,8 +645,8 @@ export function assess(html,url,status=200,category='political',evidence) {
    if(!text||$(el).closest('a').length||$(el).find('a').text().length>=text.length*.8)continue;
    if(main.length&&/^(?:related|also read|read more|in other news|other news|elsewhere|more stories|meanwhile)\b/i.test(text))break;
    if(el.name==='li'){
-    // Preserve labeled earnings comparisons, never arbitrary sidebar bullets.
-    if(/^(?:Earnings per share|Revenue):\s*\$[\d,.]+.*\bvs\.?\s*\$[\d,.]+.*expected\.?$/i.test(text))main.push(text.replace(/\bvs\./i,'vs').replace(/\.?$/,'.'));
+    // Preserve labeled actual-versus-expected figures in any desk.
+    if(/^[\p{L} ]{2,40}:\s*[$€£]?[\d,.]+.*\bvs\.?\s*[$€£]?[\d,.]+.*expected\.?$/iu.test(text))main.push(text.replace(/\bvs\./i,'vs').replace(/\.?$/,'.'));
     continue;
    }
    if(el.name!=='p'){
@@ -672,7 +672,7 @@ export function assess(html,url,status=200,category='political',evidence) {
   // ICU sometimes splits names at initials ("George H.W. Bush").
   // Merge before applying the word limit so neither fragment can be ranked.
   const sentences=[];
-  const story=blocks[0].main.filter(t=>t.split(/\s+/).length>=6||/^(Revenue|Earnings per share):/i.test(t)).join('\n');
+  const story=blocks[0].main.filter(t=>t.split(/\s+/).length>=6||/^[\p{L} ]{2,40}:\s*[$€£]?\d/iu.test(t)).join('\n');
   for(const {segment} of new Intl.Segmenter(evidence.language||'en',{granularity:'sentence'}).segment(story.slice(0,40000))){
    if(/(?:\b[ap]\.m\.|\b[A-Z]\.|\b(?:Dr|Mr|Mrs|Ms|Prof|Sen|Rep|Gen|Adm|Lt|Col|Capt)\.)\s*$/.test(sentences.at(-1)||'')){
     sentences[sentences.length-1]+=segment;
