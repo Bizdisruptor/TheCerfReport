@@ -507,7 +507,7 @@ async function checkNewsBuild(){
  if(!newsBuild||checkingBuild||!canUpdateNews())return;
  checkingBuild=true;
  try{
-  const response=await fetch('/news-version.json',{cache:'no-store',credentials:'omit'});
+  const response=await fetch('/news-version.json',{cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(5000)});
   if(!response.ok)return;
   const {build}=await response.json();
   if(!/^[a-f0-9]{24}$/.test(build)||build===newsBuild||!canUpdateNews())return;
@@ -520,6 +520,7 @@ async function checkNewsBuild(){
    search:$('search').value,y:scrollY,expanded:[...expanded]}));
   sessionStorage.setItem('cerf-news-updated',String(now));
   location.reload();
+  return true;
  }catch{ /* Keep the working page if offline or storage is blocked. */ }
  finally{checkingBuild=false}
 }
@@ -535,9 +536,14 @@ function resumeNews(){
   scrollTo(0,saved.y);
  }catch{ /* No resumable state in this tab. */ }
 }
-setInterval(checkNewsBuild,60000);
-document.addEventListener('visibilitychange',checkNewsBuild);
-window.addEventListener('pageshow',event=>{if(event.persisted)checkNewsBuild()});
+
+async function refreshVisibleNews(){
+ if(!canUpdateNews()||checkingBuild)return;
+ // Finish the version check before load() disables the refresh control.
+ if(!await checkNewsBuild()&&canUpdateNews())load();
+}
+document.addEventListener('visibilitychange',refreshVisibleNews);
+window.addEventListener('pageshow',event=>{if(event.persisted)refreshVisibleNews()});
 async function load(){
  briefMessages.clear();
  const n=++seq;$('refresh').disabled=true;$('status').classList.add('loading');$('status').textContent='We are loading the news just for you…';
@@ -566,6 +572,7 @@ async function load(){
 $('search').oninput=render;$('refresh').onclick=load;render();
 function startNews(){if(!seq)load()}
 $('refresh').disabled=true;
-setInterval(()=>{if(!document.hidden)load()},900000);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!$('refresh').disabled)load()});
+let minutes=0;
+setInterval(()=>{if(++minutes%15===0)refreshVisibleNews();else checkNewsBuild()},60000);
 </script><script src="/reader.bundle.js" defer onerror="startNews()"></script></body></html>
 

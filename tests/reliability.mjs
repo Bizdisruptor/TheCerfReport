@@ -446,11 +446,11 @@ test('automatic news updates wait for a safe moment and restore the tab without 
  const storage=new Map(),expanded=new Set(['summary:a']),messages=new Map([['b','pending']]);
  const elements={search:{value:'Micron'},refresh:{disabled:false},preferences:{hidden:true}};
  let reloads=0,y=0,build='a'.repeat(24);
- const context={document:{hidden:false},location:{pathname:'/news/',reload(){reloads++}},
+ const context={AbortSignal,document:{hidden:false},location:{pathname:'/news/',reload(){reloads++}},
   sessionStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
   scrollY:500,scrollTo:(x,v)=>{y=v},render(){},$:id=>elements[id],openSummaries:expanded,briefMessages:messages,
   fetch:async()=>Response.json({build})};
- const ui=vm.runInNewContext(page.slice(page.indexOf('const newsBuild='),page.indexOf('setInterval(checkNewsBuild')).replace("const newsBuild='';","const newsBuild='"+build+"';")+';({checkNewsBuild,resumeNews})',context);
+ const ui=vm.runInNewContext(page.slice(page.indexOf('const newsBuild='),page.indexOf("document.addEventListener('visibilitychange',refreshVisibleNews)")).replace("const newsBuild='';","const newsBuild='"+build+"';")+';({checkNewsBuild,resumeNews,refreshVisibleNews})',context);
  await ui.checkNewsBuild();
  messages.clear();
  await ui.checkNewsBuild();
@@ -462,7 +462,8 @@ test('automatic news updates wait for a safe moment and restore the tab without 
  await ui.checkNewsBuild();
  assert.equal(reloads,0);
  messages.set('b','update');
- await ui.checkNewsBuild();
+ context.load=()=>assert.fail('do not start a competing headline refresh during upgrade');
+ await ui.refreshVisibleNews();
  assert.equal(reloads,1);
  elements.search.value='';expanded.clear();
  ui.resumeNews();
