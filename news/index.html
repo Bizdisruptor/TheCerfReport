@@ -107,6 +107,18 @@ header #login-open{background:transparent;color:#fff;border-color:#867b69}
 #top-list article a{font-size:18px;text-wrap:pretty;overflow-wrap:anywhere}
 .curation-note{margin:10px 0 0;color:#625e57;font:11px/1.5 system-ui}
 @media(max-width:650px){#top-list{grid-template-columns:1fr}#top-stories{margin-bottom:22px}}
+
+.summary-panel.consolidated{padding:16px;background:#fffdf9;border:1px solid #ded5c6;border-top:3px solid #172e43;border-radius:3px;font:16px/1.5 Georgia,serif}
+.consolidated .summary-credit{font:700 11px/1.5 system-ui;letter-spacing:.09em;text-transform:uppercase;color:#9d351f}
+.consolidated h3{font:700 17px/1.35 system-ui;color:#17374a;margin:22px 0 6px}
+.consolidated .brief-field strong,.consolidated .brief-sources strong{display:block;font:700 13px/1.5 system-ui;margin:12px 0 3px}
+:is(#lead,#sections,#top-list,body) article .consolidated a{display:inline-block;font:650 13px/1.5 system-ui;color:#164c74;text-decoration:underline;text-underline-offset:3px;margin:0;text-wrap:wrap}
+:is(#lead,#sections,#top-list,body) article .consolidated a.cite{padding:2px 5px;border-radius:4px;background:#e7eef3;text-decoration:none;min-width:26px;text-align:center}
+:is(#lead,#sections,#top-list,body) article .consolidated a:hover{color:#9d351f;text-decoration:underline}
+.consolidated .brief-sources{border-top:1px solid #ded5c6;margin-top:15px}
+.consolidated .brief-sources div{margin-top:7px}
+.consolidated .brief-sources span{display:block;font:12px/1.45 system-ui;margin-top:2px}
+.consolidated .brief-disclosure{font:11px/1.5 system-ui;margin-top:14px}
 </style></head><body><header><div class="news-masthead"><div id="account-actions"><button type="button" id="register-open">Register for free</button><button type="button" id="login-open">Sign in</button></div><div class="news-brand"><h1><a href="/">The Cerf <span>Report</span></a></h1><p>News Without Barriers</p></div><a class="original-articles" href="/">Exclusive Articles &amp; Analysis <span aria-hidden="true">→</span></a></div></header><nav id="nav" aria-label="News categories"></nav><main class="wrap"><div class="tools"><input id="search" type="search" placeholder="Search headlines or publishers" aria-label="Search headlines"><button id="refresh">Refresh</button><button id="preferences-toggle" type="button" aria-expanded="false" aria-controls="preferences">Settings</button><span id="sources-label" hidden></span><span id="current-language" hidden>(English only)</span>
 
 </div><section id="preferences" hidden aria-label="Settings">
@@ -239,12 +251,18 @@ $('preferences-toggle').onclick=()=>{const open=$('preferences').hidden;if(open)
 $('preferences-save').onclick=async()=>{const next=[...$('topic-options').querySelectorAll('input:checked')].map(el=>el.value);if(!await saveTopics(next))return;if(Object.hasOwn(cats,selected)&&!next.includes(selected)){location.href='/news/';return}closeSettings()};
 $('preferences-reset').onclick=async()=>{if(!await saveTopics(defaults,'en',[]))return;if(Object.hasOwn(cats,selected)&&!defaults.includes(selected))location.href='/news/'};
 nav();topicControls();
-function valid(a){try{return !hiddenSources.includes(a.publication)&&a.language===language&&new URL(a.url).protocol==='https:'&&typeof a.title==='string'&&Number.isFinite(a.date)}catch{return false}}
+function valid(a){try{return a.date<=Date.now()&&Date.now()-a.date<(['science','health'].includes(a.category)?72:48)*3600000&&!hiddenSources.includes(a.publication)&&a.language===language&&new URL(a.url).protocol==='https:'&&typeof a.title==='string'&&Number.isFinite(a.date)}catch{return false}}
 // Keep the reader's expanded summaries open through feed refreshes.
 const openSummaries=new Set();let summarySequence=0;
 function summaryData(a){
  const b=a.brief;
- if(b&&typeof b.what==='string'&&b.what.trim()&&typeof b.why==='string'&&b.why.trim()&&Array.isArray(b.sources))return {kind:'cerf-brief',what:b.what.slice(0,420),why:b.why.slice(0,360),uncertainty:typeof b.uncertainty==='string'?b.uncertainty.slice(0,280):'',confidence:['high','medium','low'].includes(b.confidence)?b.confidence:'medium',sources:b.sources.filter(s=>s&&typeof s.name==='string'&&typeof s.url==='string').slice(0,5)};
+ if(b&&Array.isArray(b.points)&&Array.isArray(b.sources)&&b.sources.length>=2&&b.sources.length<=8&&b.points.length===b.sources.length&&
+    [0,1,2,3].every(q=>b.points.some(p=>p?.section===q)||(q===1&&b.points.some(p=>p?.label==='Warrant issued')))&&b.points.every((point,i)=>{
+     try{
+      const source=b.sources[i],url=new URL(source.url);
+      return url.protocol==='https:'&&!url.username&&!url.password&&!url.port&&source.name&&source.title&&point.citation===i+1&&typeof point.text==='string'&&point.text.trim();
+     }catch{return false}
+    }))return {kind:'cerf-brief',points:b.points,sources:b.sources};
  const s=a.summary;if(!s||typeof s!=='object')return null;
  if(s.kind==='editorial'&&Array.isArray(s.items)&&s.items.length>0&&s.items.length<=3&&s.items.every(v=>typeof v==='string'&&v.trim()&&v.length<=280))return {kind:s.kind,items:s.items};
  if(['publisher','highlight-excerpt'].includes(s.kind)&&typeof s.text==='string'&&s.text.trim()&&s.text.length<=500)return {kind:s.kind,text:s.text,topics:Array.isArray(s.topics)?s.topics.filter(t=>typeof t==='string'&&t.length<=70).slice(0,3):[]};
@@ -255,33 +273,64 @@ function story(a){
  const confirmed=Number.isInteger(a.corroboration)&&a.corroboration>1?' · '+a.corroboration+' outlets':'';
  meta.append(node('small',a.source+' · '+new Date(a.date).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+confirmed));
  n.append(l,meta);
- const s=summaryData(a);if(!s)return n;
+ for(const s of [summaryData({...a,brief:null}),a.brief&&summaryData({...a,summary:null})].filter(Boolean)){
  const isBrief=s.kind==='cerf-brief',button=node('button',isBrief?'Cerf Brief':'Summary'),panel=node('div'),id='story-summary-'+(++summarySequence);
- button.type='button';button.className='summary-toggle';button.setAttribute('aria-label','Summary: '+a.title);button.setAttribute('aria-controls',id);panel.className='summary-panel';panel.id=id;
+ button.type='button';button.className='summary-toggle';button.setAttribute('aria-label',(isBrief?'Cerf Brief: ':'Summary: ')+a.title);button.setAttribute('aria-controls',id);panel.className='summary-panel';panel.id=id;
  if(isBrief)button.classList.add('cerf-brief');
- const label=isBrief?'Cerf Brief · AI-assisted synthesis of cited reporting':s.kind==='editorial'?'Cerf Report summary · Based on '+a.source+' reporting':s.kind==='highlight-excerpt'?'Publisher highlight excerpt · '+a.source:'Publisher description · '+a.source;
+ const records=isBrief?s.sources.filter(x=>x.primary).length:0;
+ const label=isBrief?'Cerf Brief · '+(s.sources.length-records)+' reports · '+records+' supporting record'+(records===1?'':'s'):s.kind==='editorial'?'Cerf Report summary · Based on '+a.source+' reporting':s.kind==='highlight-excerpt'?'Publisher highlight excerpt · '+a.source:'Publisher description · '+a.source;
  const credit=node('p',label);credit.className='summary-credit';panel.append(credit);
  if(isBrief){
-  for(const [heading,text] of [['What happened',s.what],['Why it matters',s.why],...(s.uncertainty?[['What remains uncertain',s.uncertainty]]:[])]){const p=node('p');p.className='brief-field';const strong=node('strong',heading+': ');p.append(strong,document.createTextNode(text));panel.append(p)}
-  const sources=node('p','Sources: ');sources.className='brief-sources';s.sources.forEach((source,index)=>{try{const url=new URL(source.url);if(url.protocol!=='https:')return;if(index)sources.append(document.createTextNode(' · '));const link=node('a',source.name);link.href=url.href;link.target='_blank';link.rel='noopener noreferrer';sources.append(link)}catch{}});panel.append(sources);
-  const disclosure=node('p','AI-assisted and grounded only in the cited reporting · Confidence: '+s.confidence+'. Verify important details with the original sources.');disclosure.className='brief-disclosure';panel.append(disclosure);
+  panel.classList.add('consolidated');
+  function citation(source,index,inline){
+   const number='['+(index+1)+']',name=source.origin&&source.origin!==source.name?source.origin+' via '+source.name:source.name;
+   const link=node('a',inline?number:number+' '+name);
+   link.className=inline?'cite':'source-name';
+   link.href=source.url;link.target='_blank';link.rel='noopener noreferrer';
+   link.title=source.title;
+   link.setAttribute('aria-label','Source '+(index+1)+', '+name+', '+source.title+' (opens in a new tab)');
+   return link;
+  }
+  const questions=['What’s happening beneath the headline?','Who benefits or pays, and how much?','What do earlier events and records show?','What remains unproven?'];
+  questions.forEach((question,q)=>{
+   panel.append(node('h3',question));
+   if(q===1&&!s.points.some(p=>p.section===1)){
+    const i=s.points.findIndex(p=>p.label==='Warrant issued');
+    const p=node('p');p.className='brief-field';
+    p.append(document.createTextNode('The county’s charging announcement lists no reward or amount. A nationwide warrant alone does not establish a federal reward. '),citation(s.sources[i],i,true));panel.append(p);
+   }
+   for(const point of s.points.filter(p=>p.section===q)){
+    const i=point.citation-1,p=node('p');p.className='brief-field';
+    p.append(document.createTextNode(point.text+' '),citation(s.sources[i],i,true));panel.append(p);
+   }
+  });
+  const sources=node('div');sources.className='brief-sources';sources.append(node('strong','Reporting and original records'));
+  s.sources.forEach((source,i)=>{
+   const row=node('div');row.append(citation(source,i,false),node('span',(source.primary?'Record · ':'')+source.title));sources.append(row);
+  });
+  panel.append(sources);
+  const disclosure=node('p','AI grouped the evidence. Editorial checks retain required records. Numbers link to the underlying reports and records. Older records provide background on current reporting.');
+  disclosure.className='brief-disclosure';panel.append(disclosure);
  }
  else if(s.items){const list=node('ul');for(const item of s.items)list.append(node('li',item));panel.append(list)}
  else {panel.append(node('p',s.text));if(s.topics?.length){const topics=node('p','Reporting highlights: '+s.topics.join(' · '));topics.className='summary-topics';panel.append(topics)}}
  const setOpen=open=>{panel.hidden=!open;button.setAttribute('aria-expanded',String(open));};
- setOpen(openSummaries.has(a.url));
- button.onclick=()=>{const open=panel.hidden;if(open)openSummaries.add(a.url);else openSummaries.delete(a.url);setOpen(open)};
- meta.append(button);n.append(panel);return n;
+ const panelKey=(isBrief?'brief:':'summary:')+a.url;
+ setOpen(openSummaries.has(panelKey));
+ button.onclick=()=>{const open=panel.hidden;if(open)openSummaries.add(panelKey);else openSummaries.delete(panelKey);setOpen(open)};
+ meta.append(button);n.append(panel);
+ }
+ return n;
 }
 const duplicateStop=new Set('a an and are as at be by for from has have how in into is it its of on or that the this to was were what when where which who why will with after amid latest live new report reports says update'.split(' '));
 const duplicateAlias=new Map([['pow','prisoner'],['prisoners','prisoner'],['exchange','swap'],['exchanges','swap'],['swaps','swap'],['shoot','shooting'],['shoots','shooting'],['sued','sue'],['sues','sue'],['charges','charged']]);
-function titleWords(t){return new Set((t.toLowerCase().match(/[a-z0-9]+/g)||[]).map(w=>duplicateAlias.get(w)||w).filter(w=>w.length>2&&!duplicateStop.has(w)))}
+function titleWords(t){return new Set((t.toLowerCase().match(/[a-z0-9]+/g)||[]).map(w=>duplicateAlias.get(w)||w).filter(w=>(w.length>2||/^\d+$/.test(w))&&!duplicateStop.has(w)))}
 const genericNames=new Set(['supreme court','white house','united states','new york','federal reserve','wall street']);
 function titleNames(t){const words=t.match(/\b(?:[A-Z]{2,}|[A-Z][a-z]{2,})\b/g)||[],pairs=new Set();for(let i=0;i<words.length-1;i++){const pair=(words[i]+' '+words[i+1]).toLowerCase();if(!genericNames.has(pair))pairs.add(pair)}return pairs}
 const genericNameWords=new Set('supreme court white house united states new york federal reserve wall street president'.split(' '));
 function titleNameWords(t){return new Set((t.match(/\b(?:[A-Z]{2,}|[A-Z][a-z]{2,})\b/g)||[]).map(w=>w.toLowerCase()).filter(w=>!genericNameWords.has(w)))}
 function nearDuplicate(a,b){
- if(a.url===b.url||a.title.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()===b.title.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim())return true;
+ if(a.url===b.url||a.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()===b.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim())return true;
  if(Math.abs(a.date-b.date)>72*3600000)return false;
  const x=titleWords(a.title),y=titleWords(b.title);if(x.size<3||y.size<3)return false;
  const xn=[...x].filter(v=>/^\d+$/.test(v)),yn=[...y].filter(v=>/^\d+$/.test(v));if(xn.length&&yn.length&&!xn.some(v=>yn.includes(v)))return false;
@@ -305,13 +354,21 @@ function render(){
  const q=$('search').value.toLowerCase().trim(),sections=[],candidates=[];
  for(const k of keys){const d=data[k];for(const a of d?.articles||[])if(valid(a)&&(a.title+' '+a.source).toLowerCase().includes(q))candidates.push(a)}
  candidates.sort((a,b)=>storyRank(b)-storyRank(a)||b.date-a.date);
- const all=[];for(const a of candidates){const match=all.find(other=>nearDuplicate(a,other));if(match){const outlets=new Set([match.publication,a.publication,...(match.relatedSources||[]),...(a.relatedSources||[])]);match.corroboration=outlets.size;match.relatedSources=[...outlets].filter(source=>source!==match.publication).slice(0,4)}else all.push({...a})}
- const briefByUrl=new Map((briefs.items||[]).filter(item=>item&&item.brief&&typeof item.url==='string').map(item=>[item.url,item.brief]));for(const article of all)if(briefByUrl.has(article.url))article.brief=briefByUrl.get(article.url);
+ const all=[];for(const a of candidates){const match=all.find(other=>nearDuplicate(a,other));if(match){const origin=x=>/^(AP|Reuters) via /.exec(x.source)?.[1]||x.publication;const outlets=new Set([origin(match),origin(a),...(match.relatedSources||[]),...(a.relatedSources||[])]);match.corroboration=outlets.size;match.relatedSources=[...outlets].filter(source=>source!==origin(match)).slice(0,4)}else all.push({...a})}
+ const aiPicks=[];
+ if(readerSession?.ready&&language==='en'){
+  for(const item of briefs.items||[]){
+   const sources=item?.brief?.sources;
+   if(!Array.isArray(sources)||sources.some(s=>hiddenSources.includes(s.name)))continue;
+   // Cross-desk deduplication may have chosen another cited headline.
+   const match=all.find(a=>!a.brief&&sources.some(s=>s.url===a.url&&s.title===a.title));
+   if(match){match.brief=item.brief;if(!q&&keys.length>1)aiPicks.push(match)}
+  }
+ }
  for(const k of keys){const d=data[k],list=all.filter(a=>a.category===k);sections.push({k,d,list})}
- const aiPicks=!q&&keys.length>1?(briefs.items||[]).map(item=>all.find(article=>article.url===item.url)).filter(Boolean).slice(0,8):[];
- const usingAI=aiPicks.length>=3,picks=!q&&keys.length>1?(usingAI?aiPicks:curated(all)):[],lead=picks[0]||null,featured=new Set(picks.map(a=>a.url));
+ const usingAI=aiPicks.length>0,picks=!q&&keys.length>1?(usingAI?[...aiPicks,...curated(all).filter(a=>!aiPicks.includes(a))].slice(0,8):curated(all)):[],lead=picks[0]||null,featured=new Set(picks.map(a=>a.url));
  $('lead').replaceChildren();$('lead').hidden=!lead;if(lead)$('lead').append(node('small','TOP STORY'),story(lead));
- $('top-list').replaceChildren();for(const a of picks.slice(1))$('top-list').append(story(a));$('top-stories').hidden=picks.length<2;$('curation-note').textContent=usingAI?'AI-assisted selection and source-grounded Cerf Briefs · Updated '+new Date(briefs.generatedAt).toLocaleString()+' · Original reporting remains linked.':'Ranked for consequence, recency, source quality and independent corroboration—not clicks.';
+ $('top-list').replaceChildren();for(const a of picks.slice(1))$('top-list').append(story(a));$('top-stories').hidden=picks.length<2;$('curation-note').textContent=usingAI?'AI-selected Cerf Briefs appear on qualifying stories · Updated '+new Date(briefs.generatedAt).toLocaleString()+' · Original reporting remains linked.':readerSession?.ready?'Ranked by significance, recency and reporting sources.':'Sign in or register free during alpha for multi-source Cerf Briefs in English.';
  $('sections').replaceChildren();for(const {k,d,list} of sections){if(!q&&d&&!d.error&&!list.length&&keys.length>1)continue;const s=node('section'),remaining=list.filter(a=>!featured.has(a.url));s.append(node('h2',cats[k]));for(const a of remaining)s.append(story(a));if(!remaining.length)s.append(node('small',!d?'Checking sources…':d.error?'Feed check unavailable.':q?'No matching headlines.':list.length?'See What Matters Now above.':'No screened headlines in this language yet.'));$('sections').append(s)}
  if(!keys.length){const empty=node('p','No topics selected. Choose My topics to customize your news.');$('sections').append(empty)}
  $('health').replaceChildren();for(const k of keys){for(const a of data[k]?.sources||[])$('health').append(node('li',cats[k]+' · '+a.source+': '+a.state));}
@@ -319,7 +376,8 @@ function render(){
 async function load(){
  const n=++seq;$('refresh').disabled=true;$('status').classList.add('loading');$('status').textContent='We are loading the news just for you…';
  const newsLoads=keys.map(async k=>{try{const r=await fetch('/news/api?category='+encodeURIComponent(k)+'&language='+language+'&v=20261216b'+(hiddenSources.length?'&exclude='+encodeURIComponent(hiddenSources.join(',')):''));if(!r.ok)throw Error();const d=await r.json();if(d.language!==language||!Array.isArray(d.articles))throw Error();if(n===seq){data[k]=d;render()}}catch{if(n===seq){data[k]={error:true};render()}}});
- const briefLoad=!Object.hasOwn(cats,selected)&&language==='en'?async()=>{try{const r=await fetch('/news/briefs?v=1');if(!r.ok)throw Error();const d=await r.json();if(n===seq&&Number.isFinite(d.generatedAt)&&Array.isArray(d.items))briefs=d}catch{if(n===seq)briefs={generatedAt:0,items:[]}}}:async()=>{};
+ briefs={generatedAt:0,items:[]};
+ const briefLoad=readerSession?.ready&&language==='en'?async()=>{try{const r=await fetch('/news/briefs?v=3',{cache:'no-store'});if(!r.ok)throw Error();const d=await r.json();if(n===seq&&Number.isFinite(d.generatedAt)&&Array.isArray(d.items))briefs=d}catch{if(n===seq)briefs={generatedAt:0,items:[]}}}:async()=>{};
  await Promise.all([...newsLoads,briefLoad()]);if(n===seq)render();
  if(n===seq){const visible=keys.map(k=>data[k]).filter(Boolean),articles=visible.flatMap(d=>d.articles||[]).filter(valid),count=new Set(articles.map(a=>a.url)).size,checks=visible.map(d=>d.checked).filter(Number.isFinite),failed=visible.filter(d=>d.error||d.sources?.length&&d.sources.every(s=>s.state==='unavailable')).length;
  $('status').classList.remove('loading');

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {assess,handler} from '../netlify/functions/cerf-news.mjs';
+import {assess,serveNews as handler} from '../netlify/functions/cerf-news.mjs';
 
 const doi='10.1371/journal.pmed.1000001';
 const url='https://journals.plos.org/plosmedicine/article?id='+doi;

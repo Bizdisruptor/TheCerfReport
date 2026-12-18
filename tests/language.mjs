@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
-import {assess,handler,balancedPublish} from '../netlify/functions/cerf-news.mjs';
+import {assess,serveNews as handler,balancedPublish} from '../netlify/functions/cerf-news.mjs';
 
 const en='The government announced a new plan to improve public transportation in the city and officials said the changes will take effect next year. The first buses will run between the downtown station and the hospital, where workers have been asking for better service for several years. A public meeting will be held on Thursday to discuss how the new routes will connect with the railway. Residents who cannot attend can send their comments to the council by mail or through its website. The mayor said the budget would also cover repairs to the roads near the schools and the construction of two new shelters for passengers waiting in the rain. The project will be funded by the state.';
 const es='El gobierno anunció un nuevo plan para mejorar el transporte público en la ciudad y las autoridades dijeron que los cambios comenzarán el próximo año. Los primeros autobuses circularán entre la estación del centro y el hospital, donde los trabajadores llevan varios años pidiendo un mejor servicio. El jueves se celebrará una reunión pública para explicar cómo se conectarán las nuevas rutas con el ferrocarril. Los vecinos que no puedan asistir podrán enviar sus comentarios al ayuntamiento por correo o a través de su página web. La alcaldesa dijo que el presupuesto también cubriría las reparaciones de las calles cercanas a las escuelas y la construcción de dos nuevas paradas para los pasajeros que esperan bajo la lluvia. El estado financiará las obras.';
@@ -27,16 +27,22 @@ test('English feed with same-title Spanish and English destinations, independent
   if(url.endsWith('/unknown'))return new Response(page('word '.repeat(180)));
   return new Response(null,{status:404});
  });
+ const {collectFeeds,screen}=await import('../netlify/functions/cerf-news.mjs');
+ const results=await collectFeeds('political');
+ const checked=await Promise.all(results.flatMap(r=>r.items).map(screen));
+ const read=async()=>({time:Date.now(),checked,results:[]});
+ const serve=e=>handler(e,read);
+ const before=fetch.mock.callCount();
  for(const language of [undefined,'es','en']){
-  const result=await handler({queryStringParameters:{category:'political',language}});
+  const result=await serve({queryStringParameters:{category:'political',language}});
   assert.match(result.headers['Netlify-Vary'],/language/);
   assert.deepEqual(JSON.parse(result.body).articles.map(a=>a.url),['https://www.npr.org/'+(language==='es'?'spanish':'english')]);
  }
- const hidden=await handler({queryStringParameters:{category:'political',language:'en',exclude:'NPR'}});
+ const hidden=await serve({queryStringParameters:{category:'political',language:'en',exclude:'NPR'}});
  assert.deepEqual(JSON.parse(hidden.body).articles,[]);
  assert.match(hidden.headers['Cache-Control'],/no-store/);
- const restored=await handler({queryStringParameters:{category:'political',language:'en'}});
- assert.equal(JSON.parse(restored.body).articles[0].publication,'NPR');
+ const restored=await serve({queryStringParameters:{category:'political',language:'en'}});
+ assert.equal(JSON.parse(restored.body).articles[0].publication,'NPR');assert.equal(fetch.mock.callCount(),before);
 });
 test('Markets puts consequential results ahead of routine newer updates',()=>{
  const rows=[1,3,2,4].map(date=>({date,category:'finance',title:date===1?'Record earnings surge':'Routine market update '+date,url:'https://'+(date===2?'abcnews.com':'npr.org')+'/'+date}));

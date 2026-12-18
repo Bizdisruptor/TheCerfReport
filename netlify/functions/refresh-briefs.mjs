@@ -1,7 +1,10 @@
+import {selections,instructions,evidenceRow,classify,completeAnswers} from '../lib/questions.mjs';
+import {research,validRecord} from '../lib/records.mjs';
+import {createHash} from 'node:crypto';
 import { getStore } from '@netlify/blobs';
-import { importance, sameStory } from './cerf-news.mjs';
+import { importance, sameStory, fresh, originOf, desks } from './cerf-news.mjs';
 
-const categories=['political','world','finance','business','technology','science','health'];
+const categories=desks;
 const safeText=(value,max)=>typeof value==='string'?value.replace(/\s+/g,' ').trim().slice(0,max):'';
 
 function summaryText(article){
@@ -15,35 +18,144 @@ function rank(article,now=Date.now()){
  return (Number.isFinite(article.score)?article.score:importance(article)*20)+Math.max(0,12-age/2)+Math.min(3,article.corroboration||1)*4;
 }
 
+function safeLink(value){
+ try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password&&!u.port}catch{return false}
+}
+function complete(text){
+ return typeof text==='string'&&text.length>=30&&text.length<=300&&text.split(/\s+/).length<=25&&
+  /[.!?]$/.test(text)&&!/[\[\]{}…]|\.\.\.|\b[A-Z]\.$|^(?:And,|Read more|Subscribe|Sign up)/i.test(text);
+}
+const termsOf=text=>new Set((text.toLowerCase().match(/[\p{L}\p{N}]+/gu)||[])
+ .filter(w=>w.length>=4&&!/^(?:says|said|will|have|that|from|this|they|with|were|about|would|could|after|their|into|also|more|than|been|very|when|some|what|where|according)$/.test(w)));
+function significance(text){
+ if(/whereabouts (?:are |were |remain )?unknown|unknown whereabouts|not in (?:\w+ )?custody|taken into custody|remains at large|turned himself in|surrendered to|(?:was|has been) arrested/i.test(text))return [12,'Custody status'];
+ if(/nationwide (?:arrest )?warrant|warrant (?:for|was issued)/i.test(text))return [10,'Arrest warrant'];
+ if(/[$€£]\s*\d|\d[\d,.]*\s*(?:%|billion|million|trillion)|\b(?:tariffs?|revenue|royalties)\b/i.test(text))return [6,'Financial stakes'];
+ if(/\b(?:without|no evidence|no (?:formal|knowledge|indication)|did not (?:review|authorize|investigate|verify)|unverified|could not confirm|never reviewed|no sign)\b/i.test(text))return [8,'Limits of the evidence'];
+ if(/\b(?:approved|voted|authorized|overruled|waived|rejected|licenses?|exception|oversight|audit|investigated|reviewed|testified)\b/i.test(text))return [5,'Decision and oversight'];
+ if(/\b(?:deadline|will (?:begin|start|end|vote|meet|take effect)|scheduled|takes? effect|due (?:by|on)|next (?:week|month|year)|effective (?:on|from))\b/i.test(text))return [4,'What happens next'];
+ if(/\b(?:affected|affects?|requires?|eligible|barred|must|because|allows?|prevents?|as a result|will (?:pay|lose|receive|face|need))\b/i.test(text))return [3,'Why it matters'];
+ return [/\d/.test(text)?2:1,'Additional reporting'];
+}
+function rankedPassages(article){
+ const summary=summaryText(article).trim();
+ const first=summary.match(/^(.+?[.!?])\s+(?:And,|Also,|Meanwhile,)/)?.[1];
+ const title=termsOf(article.title);
+ return [...new Set([first,summary,...(article.context||[])])].filter(complete).flatMap(text=>{
+  if(/(?:legal (?:and|or) reputational|could have (?:significant |far-reaching )?implications|remains to be seen|time will tell|raises (?:serious )?questions|^it |^they |^this (?:is|was) |^he |^she )/i.test(text))return [];
+  const words=[...termsOf(text)],shared=words.filter(t=>title.has(t)).length;
+  const [priority,label]=significance(text);
+  const newNumber=(text.match(/\d[\d,.]*/g)||[]).some(n=>!article.title.includes(n));
+  if(words.length-shared<2&&!newNumber)return [];
+  if(!shared&&label!=='Custody status'&&text!==summary&&text!==first)return [];
+  if(!newNumber&&sameStory({title:article.title},{title:text})&&words.length-shared<4)return [];
+  const score=priority+Math.min(shared,2)+(newNumber?2:0);
+  return [{text,label,score}];
+ }).sort((a,b)=>b.score-a.score);
+}
 export function buildCandidates(articles,now=Date.now()){
- const fresh=articles.filter(a=>a&&typeof a.url==='string'&&typeof a.title==='string'&&Number.isFinite(a.date)&&now-a.date<72*3600000);
+ const eligible=articles.filter(a=>a&&safeLink(a.url)&&typeof a.title==='string'&&fresh(a,now)&&a.language==='en');
+ const passages=new Map(eligible.map(a=>[a,rankedPassages(a)]));
  const clusters=[];
- for(const article of fresh.sort((a,b)=>rank(b,now)-rank(a,now)||b.date-a.date)){
-  const cluster=clusters.find(group=>group.some(other=>sameStory(article,other)));
+ for(const article of eligible.filter(a=>passages.get(a).length).sort((a,b)=>rank(b,now)-rank(a,now)||b.date-a.date)){
+  const cluster=clusters.find(group=>sameStory(article,group[0]));
   if(cluster)cluster.push(article);else clusters.push([article]);
  }
  return clusters.map((group,index)=>{
   const best=[...group].sort((a,b)=>rank(b,now)-rank(a,now)||b.date-a.date)[0];
-  const seen=new Set(),evidence=[];
+  const seen=new Set(),links=new Set(),evidence=[];
   for(const article of group){
-   const name=safeText(article.publication||article.source,80),key=name+'|'+article.url;if(seen.has(key))continue;seen.add(key);
-   evidence.push({publisher:name,title:safeText(article.title,220),description:safeText(summaryText(article),420),url:article.url});
+   // Prefer a passage unique to this article when syndicated text overlaps.
+   const available=passages.get(article).filter(p=>!evidence.some(e=>e.description===p.text));
+   const opening=available.find(p=>!group.some(other=>other!==article&&other.url!==article.url&&passages.get(other).some(x=>x.text===p.text)))||available[0];
+   if(!opening)continue;
+   const rest=available.filter(p=>p!==opening);
+   const name=safeText(article.publication||article.source,80),key=originOf(article);
+   if(!name||seen.has(key)||links.has(article.url)||evidence.some(e=>e.publisher===name||e.description===opening.text))continue;
+   seen.add(key);links.add(article.url);
+   evidence.push({disputes:article.clues?.disputes,origin:key,date:article.date,category:article.category,context:rest.map(p=>p.text),publisher:name,title:safeText(article.title,220),description:opening.text,label:opening.label,url:article.url});
   }
-  return {id:'c'+index,title:best.title,url:best.url,publication:best.publication,source:best.source,date:best.date,category:best.category,language:'en',score:rank(best,now)+Math.min(4,evidence.length)*5,corroboration:new Set(evidence.map(e=>e.publisher)).size,evidence:evidence.slice(0,5)};
- }).sort((a,b)=>b.score-a.score||b.date-a.date).slice(0,30);
+  const hints=group.map(a=>a.clues).filter(Boolean);
+  const clues={links:[...new Set(hints.flatMap(h=>h.links))],entities:[...new Set(hints.flatMap(h=>h.entities))]};
+  for(const flag of ['exports','regulatory','privateBlock','finance'])clues[flag]=hints.some(h=>h[flag]);
+  return {clues,id:'c'+index,title:best.title,url:best.url,publication:best.publication,source:best.source,date:best.date,category:best.category,language:'en',score:rank(best,now)+Math.min(4,evidence.length)*5,corroboration:Math.min(5,evidence.length),evidence:evidence.slice(0,5)};
+ }).sort((a,b)=>b.score-a.score||b.date-a.date);
 }
 
-export function validateEditorial(raw,candidates){
+// Build a short menu of verifiable additions before spending any AI tokens.
+// A headline, another outlet name or a restatement cannot qualify on its own.
+export function additions(candidate){
+ const [lead,...others]=candidate.evidence;
+ const words=t=>new Set(t.toLowerCase().match(/[\p{L}\p{N}]+/gu)||[]);
+ const known=words(lead.title+' '+lead.description);
+ const options=[];
+ for(const [offset,e] of others.entries()){
+  const i=offset+1;
+  const sentences=[e.description,...e.context].sort((a,b)=>Number(significance(b)[1]==='Custody status')-Number(significance(a)[1]==='Custody status'));
+  for(const text of sentences){
+   if(!complete(text)||options.some(o=>o.text===text))continue;
+   const terms=[...words(text)].filter(w=>w.length>3);
+   if(terms.filter(w=>!known.has(w)).length<Math.max(3,terms.length*.35)||!terms.some(w=>known.has(w)))continue;
+   const [,label]=significance(text);
+   if(options.some(o=>sameStory({title:o.text},{title:text})))continue;
+   options.push({index:i,text,label});
+   break;
+  }
+  if(options.length===3)break;
+ }
+ return options;
+}
+
+export function validateEditorial(raw,candidates,now=Date.now()){
  const byId=new Map(candidates.map(c=>[c.id,c])),out=[],categoriesSeen=new Map(),publishersSeen=new Map();
  for(const item of Array.isArray(raw?.items)?raw.items:[]){
   const candidate=byId.get(item?.id);if(!candidate||out.some(x=>x.url===candidate.url))continue;
-  const what=safeText(item.what_happened,420),why=safeText(item.why_it_matters,360),uncertainty=safeText(item.uncertainty,280);
-  if(!what||!why)continue;
+  // The model selects stories. Only text from the screened record can reach a reader.
+  const lead=candidate.evidence[0];
+  if(!lead?.description||lead.description===lead.title)continue;
+  const options=additions(candidate);
+  const chosen=[...new Set(Array.isArray(item.details)?item.details:[])];
+  if(!chosen.length||chosen.some(i=>!Number.isInteger(i)||!options[i]))continue;
+  const selected=[...new Set(Array.isArray(item.records)?item.records:[])];
+  if(!selected.length||selected.some(i=>!Number.isInteger(i)||!validRecord(candidate.records?.[i],now)))continue;
+  // A dispute needs its matching regulation. Comparisons require both filings.
+  if(candidate.requiredRule!=null&&!selected.includes(candidate.requiredRule))selected.unshift(candidate.requiredRule);
+  for(const i of [...selected]){
+   const pair=candidate.records[i]?.pairedUrl;
+   if(!pair)continue;
+   const j=candidate.records.findIndex(r=>r.url===pair);
+   if(!selected.includes(j))selected.push(j);
+  }
+  if(selected.length>6||selected.some(i=>!validRecord(candidate.records[i],now)))continue;
+  const cited=[lead],points=[{label:lead.label||'Additional reporting',text:lead.description,citation:1}];
+  for(const index of chosen){
+   if(cited.length>=Math.min(4,8-selected.length))break;
+   const detail=options[index],source=candidate.evidence[detail.index];
+   if(cited.some(s=>s.origin===source.origin||s.url===source.url))continue;
+   cited.push(source);
+   points.push({label:detail.label===lead.label?'From '+source.publisher:detail.label,text:detail.text,citation:cited.length});
+  }
+  if(cited.length<2)continue;
   const categoryCount=categoriesSeen.get(candidate.category)||0,publisherCount=publishersSeen.get(candidate.publication)||0;
   if(categoryCount>=2||publisherCount>=2)continue;
   categoriesSeen.set(candidate.category,categoryCount+1);publishersSeen.set(candidate.publication,publisherCount+1);
-  out.push({...candidate,brief:{what,why,uncertainty,confidence:['high','medium','low'].includes(item.confidence)?item.confidence:'medium',sources:candidate.evidence.map(e=>({name:e.publisher,url:e.url}))}});
-  if(out.length===8)break;
+  const {url,title,date,category}=candidate;
+  const sources=cited.map(e=>({name:e.publisher,origin:e.origin,title:e.title,url:e.url,date:e.date,category:e.category}));
+  for(const i of selected){
+   const r=candidate.records[i];
+   if(sources.some(s=>s.url===r.url||s.name===r.name))continue;
+   sources.push({name:r.name,origin:r.name,title:r.title,url:r.url,date:r.date,checkedAt:r.checkedAt,primary:true});
+   points.push({text:r.text,label:r.label,citation:sources.length});
+  }
+  if(!sources.some(s=>s.primary))continue;
+  if(item.sections instanceof Map){
+   points.forEach((p,i)=>{p.section=item.sections.get(sources[i].url)});
+   if(!completeAnswers(points,sources))continue;
+   if(candidate.evidence.some(e=>[e.description,...(e.context||[])].some(t=>significance(t)[1]==='Custody status'))&&
+      !points.some(p=>significance(p.text)[1]==='Custody status'))continue;
+  }
+  out.push({url,title,date,category,brief:{points,sources}});
+  if(out.length===12)break;
  }
  return out;
 }
@@ -53,36 +165,70 @@ function parseJSON(text){
  return JSON.parse(clean);
 }
 
-export async function generateBriefs({fetchImpl=fetch,now=Date.now(),apiKey=process.env.OPENROUTER_API_KEY}={}){
+export async function generateBriefs({fetchImpl=fetch,discover=research,store,previousHash,claim=async()=>true,read=category=>getStore('cerf-news').get('desk-v2-'+category,{type:'json'}),now=Date.now(),apiKey=process.env.OPENROUTER_API_KEY}={}){
  if(!apiKey)throw new Error('OPENROUTER_API_KEY is not configured');
- const origin=process.env.URL||'https://thecerfreport.com';
  const feeds=await Promise.all(categories.map(async category=>{
-  try{
-   const response=await fetchImpl(origin+'/news/api?category='+category+'&language=en&v=20261216b',{signal:AbortSignal.timeout(15000)});
-   if(!response.ok)throw new Error('news '+response.status);
-   const body=await response.json();return Array.isArray(body.articles)?body.articles:[];
-  }catch{return []}
+  const batch=await read(category);
+  if(!batch||batch.time>now||now-batch.time>=3600000)return [];
+  return batch.checked.filter(a=>a.language==='en'&&fresh(a,now));
  }));
- const candidates=buildCandidates(feeds.flat(),now);
- if(candidates.length<5)throw new Error('Not enough current screened reporting');
- const evidence=candidates.map(({id,title,category,date,corroboration,evidence})=>({id,title,category,date:new Date(date).toISOString(),corroboration,evidence:evidence.map(({publisher,title,description})=>({publisher,title,description}))}));
- const instructions=`You are the cautious homepage editor for The Cerf Report. Select up to eight of the most consequential current story clusters from the supplied evidence. Significance beats novelty, outrage and celebrity. Balance categories, with no more than two stories from one category or publisher.\n\nFor each selected cluster, write:\n- what_happened: 35-65 words, factual and fully supported by the supplied headline or description.\n- why_it_matters: 25-50 words explaining concrete consequences. A restrained inference is allowed, but do not invent motives, impacts, numbers or background.\n- uncertainty: up to 35 words describing a material unknown, disputed point or reporting limitation; use an empty string if none is supported.\n- confidence: high, medium or low based only on the evidence and corroboration.\n\nNever copy long passages. Do not mention facts absent from the evidence. Omit any cluster that cannot support both factual fields. Return only JSON: {"items":[{"id":"c0","what_happened":"...","why_it_matters":"...","uncertainty":"...","confidence":"high"}]}`;
+ const pool=buildCandidates(feeds.flat(),now).filter(c=>additions(c).length).slice(0,18);
+ if(!pool.length)return null;
+ const audit=await discover(pool,{store,now});
+ const candidates=[],evidence=[];
+ // A documented dispute is more informative than two near-identical predictions.
+ // Keep the original article attribution and only use it with the matching rule.
+ for(const c of pool){
+  const lead=c.evidence[0];
+  const d=lead.disputes?.find(d=>c.records?.some(r=>r.entity&&d.entities.includes(r.entity)));
+  if(d){
+   c.requiredRule=c.records.findIndex(r=>r.entity&&d.entities.includes(r.entity));
+   lead.context.unshift(lead.description);
+   lead.description=lead.publisher+' reported the case against federal action: “'+d.claim+'”';
+   lead.label='Why officials faced questions';
+  }
+ }
+ for(const c of pool){
+  if(!c.records?.length)continue;
+  if(c.records.length+1+additions(c).length<4&&!c.records.some(r=>r.label==='Warrant issued'))continue;
+  const row=evidenceRow(c,additions(c));
+  if(Buffer.byteLength(instructions+JSON.stringify([...evidence,row]))>4100)continue;
+  candidates.push(c);evidence.push(row);
+ }
+ if(!evidence.length)return null;
+ const inputHash=createHash('sha256').update(JSON.stringify(evidence)).digest('hex');
+ if(previousHash===inputHash||!await claim())return null;
+ const model=process.env.CERF_AI_MODEL||'openrouter/free';
+ if(!['openai/gpt-4.1-nano','openrouter/free'].includes(model))throw Error('Model outside alpha budget');
  const response=await fetchImpl('https://openrouter.ai/api/v1/chat/completions',{
   method:'POST',signal:AbortSignal.timeout(12000),headers:{Authorization:'Bearer '+apiKey,'Content-Type':'application/json','HTTP-Referer':'https://thecerfreport.com','X-Title':'The Cerf Report'},
-  body:JSON.stringify({model:process.env.CERF_AI_MODEL||'openrouter/free',temperature:.1,max_tokens:3200,response_format:{type:'json_object'},messages:[{role:'system',content:instructions},{role:'user',content:JSON.stringify({generated_at:new Date(now).toISOString(),candidates:evidence})}]})
+  body:JSON.stringify({model,temperature:.1,max_tokens:300,response_format:{type:'json_object'},messages:[{role:'system',content:instructions},{role:'user',content:JSON.stringify(evidence)}]})
  });
  if(!response.ok)throw new Error('OpenRouter '+response.status);
- const result=await response.json(),raw=parseJSON(result?.choices?.[0]?.message?.content),items=validateEditorial(raw,candidates);
- if(items.length<3)throw new Error('AI returned too few supported briefs');
- return {generatedAt:now,model:result.model||process.env.CERF_AI_MODEL||'openrouter/free',policy:'ai-assisted-source-grounded-v1',items};
+ const result=await response.json(),raw=parseJSON(result?.choices?.[0]?.message?.content),selected=[];
+ for(const item of selections(raw,candidates)){
+  const c=candidates.find(c=>c.id===item?.id);
+  if(!c)continue;
+  const pick=classify(item,c,additions(c));
+  if(pick)selected.push(pick);
+ }
+ const items=validateEditorial({items:selected},candidates,now);
+ if(!items.length)throw new Error('AI returned too few supported briefs');
+ return {generatedAt:now,inputHash,model:result.model||model,policy:'questions-v7',items,
+  audit:{...audit,eligible:pool.length,submitted:evidence.length,usage:{input:result.usage?.prompt_tokens,output:result.usage?.completion_tokens,cost:result.usage?.cost}}};
 }
 
 export default async function refreshBriefs(){
  try{
-  const data=await generateBriefs();
   const store=getStore('cerf-news');
-  await store.setJSON('briefs-en',data);
-  console.log('Published',data.items.length,'Cerf Briefs');
+  const previous=await store.get('member-briefs-v3-en',{type:'json'});
+  if(previous?.generatedAt>Date.now()-5*3600000)return new Response(null,{status:204});
+  const now=Date.now(),slot=Math.floor((now-2*3600000)/(6*3600000));
+  const data=await generateBriefs({now,store,previousHash:now-previous?.generatedAt<10*3600000?previous.inputHash:null,
+   claim:async()=>{const result=await store.setJSON('brief-run-'+slot,{now},{onlyIfNew:true});return result.modified}});
+  if(!data)return new Response(null,{status:204});
+  await store.setJSON('member-briefs-v3-en',data);
+  console.log('Published',data.items.length,'Cerf Briefs',data.audit);
   return new Response(null,{status:204});
  }catch(error){
   console.error('Cerf Brief refresh failed:',error?.message||error);

@@ -1,0 +1,55 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {load} from 'cheerio';
+import {official,clues,research} from '../netlify/lib/records.mjs';
+import {generateBriefs,validateEditorial} from '../netlify/functions/refresh-briefs.mjs';
+const now=Date.parse('2026-12-17T12:00:00Z');
+const url='https://www.fda.gov/safety/recalls-market-withdrawals-safety-alerts/widget';
+const row=()=>({title:'Acme recalls battery packs',url:'https://news.example/a',clues:{links:[url]},evidence:[{description:'Battery packs were recalled following reports of fires.'}]});
+const html='<meta name="date" content="2026-12-01"><h1>Recall of battery packs</h1><p>Acme recalled 16,000 battery packs following reports of overheating and smoke.</p>';
+test('discover only eligible agency links, reject redirects and Lookalike domains',()=>{
+ for(const u of ['https://www.fda.gov.evil.test/safety/widget','https://www.fda.gov@localhost/safety/test','https://www.fda.gov/safety/open?url=bad','http://www.fda.gov/safety/widget','https://www.fda.gov:1234/safety/widget'])assert.equal(official(u),'');
+ const $=load('<article><a href="'+url+'#test">record</a></article><footer><a href="https://www.bls.gov/news.release/x">unrelated</a></footer>');
+ assert.deepEqual(clues($,'').links,[url]);
+});
+test('dated primary record matches topic, shared cache avoids repeat requests',async()=>{
+ const store={async get(){return this.data},async setJSON(k,data){this.data=data}};
+ const c=row();let n=0;
+ const read=async()=>{n++;return html};
+ await research([c],{now,read,store});
+ assert.equal(c.records[0].url,url);
+ await research([row()],{now,read,store});assert.equal(n,1);
+ for(const text of [html.replace('2026-12-01','2024-01-01'),html.replace('2026-12-01','2027-01-01'),html.replace(/battery packs/g,'fruit'),'<h1>Access denied</h1>']){
+  const x=row();await research([x],{now,read:async()=>text});assert.deepEqual(x.records,[]);
+ }
+});
+test('no evidence means no paid call or publication',async()=>{
+ let calls=0;
+ const read=async()=>({time:now,checked:[{url:'https://a.example/',publication:'A',title:'City approves transit plan',summary:{text:'The city will begin transit service in several new districts next month.'}},{url:'https://b.example/',publication:'B',title:'City approves transit plan',summary:{text:'The transit authority approved six additional routes serving nearby schools.'}}].map(a=>({...a,category:'world',language:'en',date:now-1000}))});
+ const result=await generateBriefs({now,read,apiKey:'mock',discover:async rows=>{assert.ok(rows.length>0)},fetchImpl:async()=>{calls++}});
+ assert.equal(result,null);assert.equal(calls,0);
+ const c={id:'c0',...row(),records:[]};
+ assert.deepEqual(validateEditorial({items:[{id:'c0',details:[0],records:[8]}]},[c],now),[]);
+});
+test('enforce total requests even during source failures',async()=>{
+ const rows=[row(),row(),row()].map((c,i)=>({...c,clues:{links:[url+i]}}));
+ const result=await research(rows,{now,limit:1,read:async()=>{throw Error('offline')}});
+ assert.equal(result.requests,1);assert.equal(result.matched,0);
+});
+test('company and rule lookup derive identifiers from indexes and retain financial scope',async()=>{
+ const c={...row(),clues:{entities:['Sampletech'],finance:true,regulatory:true,exports:true,privateBlock:true}};
+ const read=async u=>{
+  if(u.includes('documents.json'))return JSON.stringify({results:[{type:'Rule',title:'Additions to the Entity List',document_number:'2026-12345',publication_date:'2026-11-20'}]});
+  if(u.includes('govinfo.gov'))return '<pre>2026-12345 End-User Review Committee. This rule is effective November 18, 2026. The ERC determined to add Sampletech. These additions are being made with a license requirement for all items subject to the EAR and presumption of denial.</pre>';
+  if(u.includes('company_tickers'))return JSON.stringify({a:{title:'Sampletech CORP',cik_str:12345}});
+  if(u.endsWith('CIK0000012345.json'))return JSON.stringify({name:'Sampletech Corp',cik:'12345',filings:{recent:{form:['10-Q'],filingDate:['2026-11-14'],reportDate:['2026-10-01'],accessionNumber:['0000012345-26-000001'],primaryDocument:['quarter.htm']}}});
+  if(u.endsWith('000001234526000001/quarter.htm'))return '<p>We made a fraction of the allowed shipments under the licensing program. Hardware products revenue to Canada during the quarter was $1.1 billion. As a result, any Z200s shipped under the licensing program were subject to a 10% tariff upon importation into the United States.</p>';
+  throw Error('invalid lookup');
+ };
+ await research([c],{now,read});
+ assert.equal(c.records.length,2);
+ assert.match(c.records[0].text,/other suppliers/);
+ assert.match(c.records[1].text,/\$1.1 billion/);
+ assert.match(c.records[1].text,/10%/);
+ assert.doesNotMatch(c.records[1].text,/110 million/);
+});

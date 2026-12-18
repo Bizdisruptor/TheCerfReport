@@ -1,4 +1,4 @@
-import assert from 'node:assert/strict';import {assess,handler} from '../netlify/functions/cerf-news.mjs';
+import assert from 'node:assert/strict';import {assess,serveNews as handler} from '../netlify/functions/cerf-news.mjs';
 const url='https://www.example.com/a',npr='https://www.npr.org/a';
 const good='<script type="application/ld+json">'+JSON.stringify({'@type':'NewsArticle',isAccessibleForFree:true})+'</script><article><p>'+'word '.repeat(180)+'</p></article>';
 assert.equal(assess(good,url),'screened');
