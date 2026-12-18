@@ -7,8 +7,17 @@ import {briefModel,screened} from './refresh-briefs.mjs';
 export {validBrief};
 
 const publicItem=({url,title,revision,brief})=>({url,title,revision,brief});
-export async function deskArticles(store,now){
- const articles=await screened(category=>store.get('desk-v2-'+category,{type:'json'}).catch(()=>null),now,['en','es','fr']);
+export async function deskArticles(store,now,hit){
+ const read=category=>store.get('desk-v2-'+category,{type:'json'}).catch(()=>null);
+ const languages=['en','es','fr'];
+ // Polling and repeat requests usually need just the original desk. If
+ // coverage moved, look across the other desks before using the cache.
+ if(hit?.category){
+  const local=await screened(category=>category===hit.category?read(category):null,now,languages);
+  const lead=local.find(a=>a.url===hit.url&&screenedLead(a,[],now));
+  if(lead)return [lead];
+ }
+ const articles=await screened(read,now,languages);
  return articles.filter(a=>screenedLead(a,[],now));
 }
 
@@ -33,7 +42,11 @@ export async function serveBriefs(request,read,options={}){
   const {store,model=briefModel()}=options;
   const state=await read(),now=Date.now();
   const {items,cached}=available(state,now);
-  const articles=store?await deskArticles(store,now):[];
+  const saved=url&&[...items,...cached].find(a=>a.url===url);
+  const pending=state?.leases?.some(l=>l.until>now&&l.urls.includes(url));
+  if(url&&!saved&&pending)return reply({reason:'pending'},202);
+  if(url&&!saved&&!post)return reply({reason:'unavailable'},422);
+  const articles=store?await deskArticles(store,now,saved):[];
   const leads=new Map(articles.map(a=>[a.url,a]));
   const visible=item=>{
    const a=leads.get(item?.url);
@@ -45,11 +58,10 @@ export async function serveBriefs(request,read,options={}){
    return view?reply({item:publicItem(view)}):reply({reason:'unavailable'},422);
   };
   const finished=[...items,...cached].filter(visible);
-  const pending=state?.leases?.filter(l=>l.until>now).flatMap(l=>l.urls)||[];
   if(url){
    const hit=finished.find(a=>a.url===url);
    if(hit)return respond(hit);
-   if(pending.includes(url))return reply({reason:'pending'},202);
+   if(pending)return reply({reason:'pending'},202);
    if(!post)return respond();
   }
   if(!post){

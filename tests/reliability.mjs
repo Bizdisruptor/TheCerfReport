@@ -420,3 +420,16 @@ test('independent handlers racing from an empty snapshot call the model once',as
  assert.deepEqual((await run()).item.brief,brief);
  assert.equal(calls,1);
 });
+
+test('a saved Brief rechecks one desk and rejects changed body text at the cap',async t=>{
+ t.mock.method(globalThis,'fetch',async()=>Response.json({id:'reader',confirmed_at:'yes'}));
+ const store=briefStore({...limits(null,now),count:30,spent:1000000,generatedAt:now,items:[make(article)]});
+ let reads=0,lead=article;
+ store.get=async key=>{reads++;return key==='desk-v2-world'?{time:now,checked:[lead]}:null};
+ const get=()=>serveBriefs(new Request('https://thecerfreport.com/news/briefs?url='+encodeURIComponent(article.url),{headers:{cookie:'nf_jwt=test'}}),store.read,{store,model});
+ assert.equal((await get()).status,200);
+ assert.equal(reads,1);
+ lead={...article,context:article.context.slice(1)};
+ assert.equal((await get()).status,422);
+ assert.equal(reads,2);
+});
