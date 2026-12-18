@@ -1,3 +1,5 @@
+import {editionKey,runBriefs,validBrief} from '../lib/brief-state.mjs';
+import {indexedLinks} from '../lib/deeper.mjs';
 import {selections,instructions,evidenceRow,classify,completeAnswers} from '../lib/questions.mjs';
 import {research,validRecord} from '../lib/records.mjs';
 import {createHash} from 'node:crypto';
@@ -53,7 +55,7 @@ function rankedPassages(article){
   return [{text,label,score}];
  }).sort((a,b)=>b.score-a.score);
 }
-export function buildCandidates(articles,now=Date.now()){
+export function buildCandidates(articles,now=Date.now(),everyLead=false){
  const eligible=articles.filter(a=>a&&safeLink(a.url)&&typeof a.title==='string'&&fresh(a,now)&&a.language==='en');
  const passages=new Map(eligible.map(a=>[a,rankedPassages(a)]));
  const clusters=[];
@@ -61,8 +63,10 @@ export function buildCandidates(articles,now=Date.now()){
   const cluster=clusters.find(group=>sameStory(article,group[0]));
   if(cluster)cluster.push(article);else clusters.push([article]);
  }
- return clusters.map((group,index)=>{
-  const best=[...group].sort((a,b)=>rank(b,now)-rank(a,now)||b.date-a.date)[0];
+ const groups=everyLead?clusters.flatMap(group=>group.length<2?[]:
+  group.map(lead=>[lead,...group.filter(a=>a!==lead&&sameStory(lead,a))])):clusters;
+ return groups.map((group,index)=>{
+  const best=group[0];
   const seen=new Set(),links=new Set(),evidence=[];
   for(const article of group){
    // Prefer a passage unique to this article when syndicated text overlaps.
@@ -165,14 +169,27 @@ function parseJSON(text){
  return JSON.parse(clean);
 }
 
-export async function generateBriefs({fetchImpl=fetch,discover=research,store,previousHash,claim=async()=>true,read=category=>getStore('cerf-news').get('desk-v2-'+category,{type:'json'}),now=Date.now(),apiKey=process.env.OPENROUTER_API_KEY}={}){
- if(!apiKey)throw new Error('OPENROUTER_API_KEY is not configured');
+export const briefModel=()=>process.env.CERF_AI_MODEL||'openrouter/free';
+export async function screened(read,now){
  const feeds=await Promise.all(categories.map(async category=>{
   const batch=await read(category);
-  if(!batch||batch.time>now||now-batch.time>=3600000)return [];
+  if(!Number.isFinite(batch?.time)||batch.time>now||now-batch.time>=3600000)return [];
   return batch.checked.filter(a=>a.language==='en'&&fresh(a,now));
  }));
- const pool=buildCandidates(feeds.flat(),now).filter(c=>additions(c).length).slice(0,18);
+ return feeds.flat();
+}
+
+export function demandCandidates(articles,now,hidden){
+ return buildCandidates(articles.filter(a=>!hidden.includes(a.publication||a.source)),now,true).filter(c=>{
+  const h=c.clues;
+  return c.evidence[0]?.url===c.url&&additions(c).length&&
+   (indexedLinks(c).length||h.links.length||(h.finance||h.regulatory)&&h.entities.length);
+ });
+}
+
+export async function generateBriefs({candidate,model=briefModel(),onCost=()=>{},fetchImpl=fetch,discover=research,store,previousHash,claim=async()=>true,read=category=>getStore('cerf-news').get('desk-v2-'+category,{type:'json'}),now=Date.now(),apiKey=process.env.OPENROUTER_API_KEY}={}){
+ if(!apiKey)throw new Error('OPENROUTER_API_KEY is not configured');
+ const pool=candidate?[candidate]:buildCandidates(await screened(read,now),now).filter(c=>additions(c).length).slice(0,18);
  if(!pool.length)return null;
  const audit=await discover(pool,{store,now});
  const candidates=[],evidence=[];
@@ -196,38 +213,50 @@ export async function generateBriefs({fetchImpl=fetch,discover=research,store,pr
   candidates.push(c);evidence.push(row);
  }
  if(!evidence.length)return null;
- const inputHash=createHash('sha256').update(JSON.stringify(evidence)).digest('hex');
- if(previousHash===inputHash||!await claim())return null;
- const model=process.env.CERF_AI_MODEL||'openrouter/free';
+ const hash=()=>createHash('sha256').update(JSON.stringify(evidence)).digest('hex');
+
  if(!['openai/gpt-4.1-nano','openrouter/free'].includes(model))throw Error('Model outside alpha budget');
+ if(previousHash===hash())return null;
+ const accepted=await claim(candidates.map(c=>c.url));
+ if(!accepted)return null;
+ if(Array.isArray(accepted)){
+  for(let i=candidates.length-1;i>=0;i--){
+   if(accepted.includes(candidates[i].url))continue;
+   candidates.splice(i,1);evidence.splice(i,1);
+  }
+ }
+ const inputHash=hash();
+ const provider={max_price:model==='openrouter/free'?{prompt:0,completion:0,request:0}:{prompt:.1,completion:.4,request:0}};
  const response=await fetchImpl('https://openrouter.ai/api/v1/chat/completions',{
   method:'POST',signal:AbortSignal.timeout(12000),headers:{Authorization:'Bearer '+apiKey,'Content-Type':'application/json','HTTP-Referer':'https://thecerfreport.com','X-Title':'The Cerf Report'},
-  body:JSON.stringify({model,temperature:.1,max_tokens:300,response_format:{type:'json_object'},messages:[{role:'system',content:instructions},{role:'user',content:JSON.stringify(evidence)}]})
+  body:JSON.stringify({model,provider,temperature:.1,max_tokens:300,response_format:{type:'json_object'},messages:[{role:'system',content:instructions},{role:'user',content:JSON.stringify(evidence)}]})
  });
  if(!response.ok)throw new Error('OpenRouter '+response.status);
- const result=await response.json(),raw=parseJSON(result?.choices?.[0]?.message?.content),selected=[];
+ const result=await response.json();
+ onCost(result.usage?.cost);
+ const raw=parseJSON(result?.choices?.[0]?.message?.content),selected=[];
  for(const item of selections(raw,candidates)){
   const c=candidates.find(c=>c.id===item?.id);
   if(!c)continue;
   const pick=classify(item,c,additions(c));
   if(pick)selected.push(pick);
  }
- const items=validateEditorial({items:selected},candidates,now);
- if(!items.length)throw new Error('AI returned too few supported briefs');
+ const items=validateEditorial({items:selected},candidates,now).filter(a=>validBrief(a,[],now));
+ if(!items.length)return null;
  return {generatedAt:now,inputHash,model:result.model||model,policy:'questions-v7',items,
   audit:{...audit,eligible:pool.length,submitted:evidence.length,usage:{input:result.usage?.prompt_tokens,output:result.usage?.completion_tokens,cost:result.usage?.cost}}};
 }
 
 export default async function refreshBriefs(){
  try{
-  const store=getStore('cerf-news');
-  const previous=await store.get('member-briefs-v3-en',{type:'json'});
-  if(previous?.generatedAt>Date.now()-5*3600000)return new Response(null,{status:204});
-  const now=Date.now(),slot=Math.floor((now-2*3600000)/(6*3600000));
-  const data=await generateBriefs({now,store,previousHash:now-previous?.generatedAt<10*3600000?previous.inputHash:null,
-   claim:async()=>{const result=await store.setJSON('brief-run-'+slot,{now},{onlyIfNew:true});return result.modified}});
+  const store=getStore({name:'cerf-news',consistency:'strong'});
+  const previous=await store.get(editionKey,{type:'json'});
+  const now=Date.now(),model=briefModel();
+  if(previous?.generatedAt>now-5*3600000)return new Response(null,{status:204});
+  const {data}=await runBriefs({store,model,generate:(claim,onCost)=>generateBriefs({
+   now,store,model,claim,onCost,previousHash:now-previous?.generatedAt<10*3600000?previous.inputHash:null
+  })});
   if(!data)return new Response(null,{status:204});
-  await store.setJSON('member-briefs-v3-en',data);
   console.log('Published',data.items.length,'Cerf Briefs',data.audit);
   return new Response(null,{status:204});
  }catch(error){

@@ -253,7 +253,44 @@ $('preferences-reset').onclick=async()=>{if(!await saveTopics(defaults,'en',[]))
 nav();topicControls();
 function valid(a){try{return a.date<=Date.now()&&Date.now()-a.date<(['science','health'].includes(a.category)?72:48)*3600000&&!hiddenSources.includes(a.publication)&&a.language===language&&new URL(a.url).protocol==='https:'&&typeof a.title==='string'&&Number.isFinite(a.date)}catch{return false}}
 // Keep the reader's expanded summaries open through feed refreshes.
-const openSummaries=new Set();let summarySequence=0;
+const openSummaries=new Set();
+const briefMessages=new Map();
+const briefStatus={
+ pending:'Generating Brief…',
+ unsupported:'Insufficient verified evidence for a Brief.',
+ error:'Brief unavailable. Please retry.',
+ daily:'Daily Brief limit reached.',
+ monthly:'Monthly Brief budget reached.'
+};
+async function requestBrief(article){
+ const n=seq,url=article.url;
+ briefMessages.set(url,'pending');
+ render();
+ try{
+  let response=await fetch('/news/briefs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url}),cache:'no-store'});
+  for(let i=0;response.status===202&&i<16;i++){
+   await new Promise(resolve=>setTimeout(resolve,2000));
+   if(n!==seq)return;
+   response=await fetch('/news/briefs?url='+encodeURIComponent(url),{cache:'no-store'});
+  }
+  const result=await response.json();
+  if(n!==seq)return;
+  if(response.status===200&&result.item?.url===url&&result.item.title===article.title&&summaryData(result.item)?.kind==='cerf-brief'){
+   (briefs.cached??=[]).push(result.item);
+   openSummaries.add('brief:'+url);
+   briefMessages.delete(url);
+  }else if(response.status===429){
+   briefs.limit=result.reason;
+   briefMessages.delete(url);
+  }else if(response.status===422){
+   briefMessages.set(url,'unsupported');
+  }else throw Error();
+ }catch{
+  if(n===seq)briefMessages.set(url,'error');
+ }
+ if(n===seq)render();
+}
+let summarySequence=0;
 function summaryData(a){
  const b=a.brief;
  if(b&&Array.isArray(b.points)&&Array.isArray(b.sources)&&b.sources.length>=2&&b.sources.length<=8&&b.points.length===b.sources.length&&
@@ -320,6 +357,20 @@ function story(a){
  button.onclick=()=>{const open=panel.hidden;if(open)openSummaries.add(panelKey);else openSummaries.delete(panelKey);setOpen(open)};
  meta.append(button);n.append(panel);
  }
+ if(a.canGenerate&&!a.brief){
+  const state=briefMessages.get(a.url)||briefs.limit;
+  if(!state||state==='error'){
+   const button=node('button','Generate Brief');
+   button.type='button';button.className='summary-toggle cerf-brief';
+   button.setAttribute('aria-label','Generate Brief: '+a.title);
+   button.onclick=()=>requestBrief(a);
+   meta.append(button);
+  }
+  if(state){
+   const status=node('small',briefStatus[state]);
+   status.setAttribute('role','status');meta.append(status);
+  }
+ }
  return n;
 }
 const duplicateStop=new Set('a an and are as at be by for from has have how in into is it its of on or that the this to was were what when where which who why will with after amid latest live new report reports says update'.split(' '));
@@ -357,6 +408,11 @@ function render(){
  const all=[];for(const a of candidates){const match=all.find(other=>nearDuplicate(a,other));if(match){const origin=x=>/^(AP|Reuters) via /.exec(x.source)?.[1]||x.publication;const outlets=new Set([origin(match),origin(a),...(match.relatedSources||[]),...(a.relatedSources||[])]);match.corroboration=outlets.size;match.relatedSources=[...outlets].filter(source=>source!==origin(match)).slice(0,4)}else all.push({...a})}
  const aiPicks=[];
  if(readerSession?.ready&&language==='en'){
+  for(const a of all){
+   a.canGenerate=briefs.eligible?.includes(a.url);
+   const cached=briefs.cached?.find(item=>item.url===a.url&&item.title===a.title);
+   if(cached?.brief?.sources?.every(s=>!hiddenSources.includes(s.name)))a.brief=cached.brief;
+  }
   for(const item of briefs.items||[]){
    const sources=item?.brief?.sources;
    if(!Array.isArray(sources)||sources.some(s=>hiddenSources.includes(s.name)))continue;
@@ -374,6 +430,7 @@ function render(){
  $('health').replaceChildren();for(const k of keys){for(const a of data[k]?.sources||[])$('health').append(node('li',cats[k]+' · '+a.source+': '+a.state));}
 }
 async function load(){
+ briefMessages.clear();
  const n=++seq;$('refresh').disabled=true;$('status').classList.add('loading');$('status').textContent='We are loading the news just for you…';
  const newsLoads=keys.map(async k=>{try{const r=await fetch('/news/api?category='+encodeURIComponent(k)+'&language='+language+'&v=20261216b'+(hiddenSources.length?'&exclude='+encodeURIComponent(hiddenSources.join(',')):''));if(!r.ok)throw Error();const d=await r.json();if(d.language!==language||!Array.isArray(d.articles))throw Error();if(n===seq){data[k]=d;render()}}catch{if(n===seq){data[k]={error:true};render()}}});
  briefs={generatedAt:0,items:[]};

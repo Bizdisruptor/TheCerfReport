@@ -76,10 +76,12 @@ test('public Summary and member Brief have separate accessible buttons and indep
  const {readFileSync}=await import('node:fs'),vm=await import('node:vm');
  const page=readFileSync(new URL('../news/index.html',import.meta.url),'utf8');
  const node=(tag,text)=>({tag,text,children:[],classList:{add(){}},append(...els){this.children.push(...els)},setAttribute(k,v){this[k]=v}});
- const story=vm.runInNewContext(page.slice(page.indexOf('const openSummaries='),page.indexOf('const duplicateStop='))+';story',{node,URL,document:{createTextNode:t=>t}});
+ const story=vm.runInNewContext(page.slice(page.indexOf('const openSummaries='),page.indexOf('const duplicateStop='))+';story',{node,URL,document:{createTextNode:t=>t},briefs:{}});
  const buttons=a=>story(a).children[1].children.filter(n=>n.tag==='button');
  assert.deepEqual(buttons(article).map(b=>b.text),['Summary']);
- const signedIn={...article,brief};
+ assert.deepEqual(buttons({...article,canGenerate:true}).map(b=>b.text),['Summary','Generate Brief']);
+ const signedIn={...article,brief,canGenerate:true};
+ assert.equal(buttons(signedIn).length,2);
  const [summary,briefButton]=buttons(signedIn);
  assert.match(briefButton['aria-label'],/^Cerf Brief:/);
  assert.notEqual(summary['aria-controls'],briefButton['aria-controls']);
@@ -107,4 +109,136 @@ test('a current Brief can recheck only fresh newsroom leads on an approved desk'
  assert.equal(briefCandidate(s,'business').url,s.url);
  for(const patch of [{primary:true},{date:now-49*hour},{url:'https://example.com/'},{category:'world'}])
   assert.equal(briefCandidate({...s,...patch},'business'),undefined);
+});
+
+import {runBriefs,limits,editionKey} from '../netlify/lib/brief-state.mjs';
+const model='openai/gpt-4.1-nano';
+function briefStore(initial=null){
+ let value=initial,version=1;
+ return {
+  read:async()=>structuredClone(value),
+  get:async key=>key==='desk-v2-world'?{time:now,checked:[
+   {...article,clues:{links:[record.url],entities:[]}},extra
+  ]}:null,
+  getWithMetadata:async(key,opts)=>{
+   assert.equal(key,editionKey);
+   assert.equal(opts.consistency,'strong');
+   return value&&{data:structuredClone(value),etag:String(version)};
+  },
+  setJSON:async(key,data,opts)=>{
+   assert.equal(key,editionKey);
+   if(value?opts.onlyIfMatch!==String(version):!opts.onlyIfNew)return {modified:false};
+   value=structuredClone(data);version++;
+   return {modified:true};
+  }
+ };
+}
+test('reader requests share one generation and cached answers survive both limits',async t=>{
+ let hidden=[],calls=0;
+ t.mock.method(globalThis,'fetch',async()=>Response.json({id:'reader',confirmed_at:'yes',user_metadata:{cerf_hidden_sources:hidden}}));
+ const store=briefStore({...limits(null,now),count:29,spent:999000,items:[],generatedAt:0});
+ const started=Promise.withResolvers(),release=Promise.withResolvers();
+ const options={store,model,apiKey:'mock',discover:async ([c])=>{c.records=[record,funding]},
+  fetchImpl:async(_,opts)=>{
+   calls++;started.resolve();await release.promise;
+   const body=JSON.parse(opts.body),[row]=JSON.parse(body.messages[1].content);
+   assert.equal(body.provider.max_price.completion,.4);
+   return Response.json({choices:[{message:{content:JSON.stringify({items:[{id:row.id,answers:[[0],[3],[2],[1]]}]})}}]});
+  }};
+ const request=(url,cookie='nf_jwt=mock')=>serveBriefs(new Request('https://thecerfreport.com/news/briefs',{
+  method:url?'POST':'GET',headers:{cookie,'content-type':'application/json'},body:url?JSON.stringify({url}):undefined
+ }),store.read,options);
+ assert.equal((await request(article.url,'')).status,401);
+ assert.equal((await request('https://fake.example/a')).status,422);
+ assert.ok((await (await request()).json()).eligible.includes(article.url));
+ const first=request(article.url);
+ await started.promise;
+ assert.equal((await request(article.url)).status,202);
+ release.resolve();
+ const item=(await (await first).json()).item;
+ assert.equal(item.brief.points.length,4);
+ assert.equal((await store.read()).count,30);
+ assert.equal((await store.read()).spent,1000000);
+ assert.equal((await request(extra.url)).status,429);
+ assert.deepEqual((await (await request(article.url,'nf_jwt=another')).json()).item,item);
+ assert.deepEqual((await (await request()).json()).cached,[item]);
+ hidden=['BBC'];
+ assert.equal((await request(article.url)).status,422);
+ assert.deepEqual((await (await request()).json()).cached,[]);
+ assert.equal(calls,1);
+});
+
+test('scheduled and demand race for the last reservation, with independent UTC resets',async()=>{
+ const clock=()=>Date.UTC(2026,11,30,23,59),start=clock();
+ const store=briefStore({...limits(null,start),spent:999000,items:[],generatedAt:0});
+ let calls=0;
+ const generate=url=>async claim=>{if(await claim([url]))calls++};
+ const run=url=>runBriefs({store,model,url,clock,generate:generate(url||'top')});
+ const results=await Promise.all([run(),run('other')]);
+ assert.equal(calls,1);
+ assert.ok(results.some(r=>r.reason==='monthly'));
+ const state=await store.read();
+ assert.equal(state.spent,1000000);
+ assert.equal(limits(state,start+hour).spent,1000000);
+ assert.equal(limits(state,start+25*hour).spent,0);
+ assert.equal(limits(state,start+hour).count,0);
+});
+
+test('daily ceiling spares scheduled runs and missing evidence consumes no slot',async()=>{
+ const store=briefStore({...limits(null,now),count:29,items:[],generatedAt:0});
+ await runBriefs({store,model,url:'missing',generate:async()=>null});
+ assert.equal((await store.read()).count,29);
+ const generate=async(claim,onCost)=>{if(await claim(['lead']))onCost(.00025)};
+ await runBriefs({store,model,url:'lead',generate});
+ assert.equal((await runBriefs({store,model,url:'next',generate})).reason,'daily');
+ await runBriefs({store,model,generate});
+ const state=await store.read();
+ assert.equal(state.count,30);
+ assert.equal(state.spent,500);
+ assert.deepEqual(state.leases,[]);
+});
+
+test('a reader claim leaves unrelated scheduled articles available',async()=>{
+ const store=briefStore({items:[],generatedAt:0,leases:[{id:'other',urls:['busy'],until:now+60000}]});
+ await runBriefs({store,model,generate:async claim=>{
+  assert.deepEqual(await claim(['busy','other']),['other']);
+ }});
+ const state=await store.read();
+ assert.equal(state.count,0);
+ assert.equal(state.leases.length,1);
+ assert.equal(state.leases[0].id,'other');
+});
+
+test('publishing a new edition retains valid older and on-demand Briefs with their original expiry',async()=>{
+ const {available}=await import('../netlify/lib/brief-state.mjs');
+ const item={...article,brief};
+ const other=structuredClone(item);
+ other.url=other.brief.sources[0].url='https://npr.org/other';
+ const store=briefStore({generatedAt:now-hour,items:[item],cached:[{...other,generatedAt:now}]});
+ const next=structuredClone(item);
+ next.url=next.brief.sources[0].url='https://npr.org/next';
+ await runBriefs({store,model,generate:async claim=>{
+  assert.deepEqual(await claim([next.url]),[next.url]);
+  return {generatedAt:now,items:[next]};
+ }});
+ const state=await store.read();
+ assert.deepEqual(available(state,now).items,[next]);
+ assert.deepEqual(available(state,now).cached.map(a=>a.url),[other.url,item.url]);
+ assert.deepEqual(available(state,now+11*hour).cached.map(a=>a.url),[other.url]);
+});
+
+test('Generate Brief follows an existing request without reposting and opens the cited result',async()=>{
+ const {readFileSync}=await import('node:fs'),vm=await import('node:vm');
+ const page=readFileSync(new URL('../news/index.html',import.meta.url),'utf8');
+ const calls=[],briefs={items:[]};
+ const context={briefs,seq:1,URL,render(){},setTimeout:fn=>fn(),fetch:async(url,opts)=>{
+  calls.push([url,opts.method||'GET']);
+  return calls.length===1?Response.json({reason:'pending'},{status:202}):Response.json({item:{url:article.url,title:article.title,brief}});
+ }};
+ const ui=vm.runInNewContext(page.slice(page.indexOf('const openSummaries='),page.indexOf('const duplicateStop='))+';({requestBrief,openSummaries})',context);
+ await ui.requestBrief(article);
+ assert.deepEqual(calls,[['/news/briefs','POST'],['/news/briefs?url='+encodeURIComponent(article.url),'GET']]);
+ assert.equal(briefs.cached[0].url,article.url);
+ assert.ok(ui.openSummaries.has('brief:'+article.url));
+ assert.equal(briefs.items.length,0);
 });
