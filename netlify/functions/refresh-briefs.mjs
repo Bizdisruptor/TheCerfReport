@@ -55,16 +55,33 @@ function rankedPassages(article){
   return [{text,label,score}];
  }).sort((a,b)=>b.score-a.score);
 }
+// A hearing can produce several distinct headlines. Keep those headlines
+// separate in the feed, but corroborate them when the reporting identifies
+// the same committee, subject, event window and reviewed record.
+function hearingMatch(a,b){
+ if(Math.abs(a.date-b.date)>36*3600000)return false;
+ const record=indexedLinks(a)[0];
+ if(!record||!a.clues?.entities||!b.clues?.entities||record!==indexedLinks(b)[0])return false;
+ const committee=article=>{
+  if(!/\b(?:hearing|testimony|testifies|testified|senators?|export laws)\b/i.test(article.title))return;
+  const text=[article.title,summaryText(article),...(article.context||[])].join(' ');
+  return text.match(/\b(?:Senate|House) (?:[A-Z][a-z]+ ){1,3}Committee\b/)?.[0];
+ };
+ const panel=committee(a);
+ return !!panel&&panel===committee(b)&&a.clues.entities.some(name=>
+  b.clues.entities.includes(name)&&termsOf(a.title).has(name.toLowerCase())&&termsOf(b.title).has(name.toLowerCase()));
+}
+
 export function buildCandidates(articles,now=Date.now(),everyLead=false){
  const eligible=articles.filter(a=>a&&safeLink(a.url)&&typeof a.title==='string'&&fresh(a,now)&&a.language==='en');
  const passages=new Map(eligible.map(a=>[a,rankedPassages(a)]));
  const clusters=[];
  for(const article of eligible.filter(a=>passages.get(a).length).sort((a,b)=>rank(b,now)-rank(a,now)||b.date-a.date)){
-  const cluster=clusters.find(group=>sameStory(article,group[0]));
+  const cluster=clusters.find(group=>sameStory(article,group[0])||hearingMatch(article,group[0]));
   if(cluster)cluster.push(article);else clusters.push([article]);
  }
  const groups=everyLead?clusters.flatMap(group=>group.length<2?[]:
-  group.map(lead=>[lead,...group.filter(a=>a!==lead&&sameStory(lead,a))])):clusters;
+  group.map(lead=>[lead,...group.filter(a=>a!==lead&&(sameStory(lead,a)||hearingMatch(lead,a)))])):clusters;
  return groups.map((group,index)=>{
   const best=group[0];
   const seen=new Set(),links=new Set(),evidence=[];
@@ -184,7 +201,8 @@ export function demandCandidates(articles,now,hidden){
   const h=c.clues;
   return c.evidence[0]?.url===c.url&&additions(c).length&&
    (indexedLinks(c).length||h.links.length||(h.finance||h.regulatory)&&h.entities.length);
- });
+ }).sort((a,b)=>indexedLinks(b).length-indexedLinks(a).length);
+
 }
 
 function prepareDisputes(pool){

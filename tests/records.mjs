@@ -37,7 +37,7 @@ test('enforce total requests even during source failures',async()=>{
  assert.equal(result.requests,1);assert.equal(result.matched,0);
 });
 test('company and rule lookup derive identifiers from indexes and retain financial scope',async()=>{
- const c={...row(),clues:{entities:['Sampletech'],finance:true,regulatory:true,exports:true,privateBlock:true}};
+ const c={...row(),title:'Sampletech recalls battery packs',clues:{entities:['Sampletech'],finance:true,regulatory:true,exports:true,privateBlock:true}};
  const read=async u=>{
   if(u.includes('documents.json'))return JSON.stringify({results:[{type:'Rule',title:'Additions to the Entity List',document_number:'2026-12345',publication_date:'2026-11-20'}]});
   if(u.includes('govinfo.gov'))return '<pre>2026-12345 End-User Review Committee. This rule is effective November 18, 2026. The ERC determined to add Sampletech. These additions are being made with a license requirement for all items subject to the EAR and presumption of denial.</pre>';

@@ -155,7 +155,7 @@ async function download(url,signal){
  return url===indictment?Buffer.concat(chunks):Buffer.concat(chunks).toString();
 }
 // Shared schedule only. No arbitrary search URLs, redirects, model queries or per-reader lookups.
-export const demandResearchKey='brief-research-v1';
+export const demandResearchKey='brief-research-v2';
 export async function research(candidates,{store,cacheKey='primary-research-v2',cacheOnly=false,now=Date.now(),read=download,limit=10,ms=8500}={}){
  const deadline=Date.now()+ms,requests=new Map();
  let last=0,index;
@@ -179,14 +179,19 @@ export async function research(candidates,{store,cacheKey='primary-research-v2',
   if(cacheOnly||requests.size>=limit||Date.now()>=deadline)continue;
   const topic=[c.title,...c.evidence.map(e=>e.description)].join(' ');
   const indexed=indexedLinks(c);
+  // Long pages and roundups often mention unrelated businesses elsewhere.
+  // Restrict entity lookups to the story's own reporting or reviewed index.
+  const subjects=new Set(topic.toLowerCase().match(/[a-z0-9-]+/g)||[]);
+  const relevant=entities.filter(name=>indexed.length||subjects.has(name.toLowerCase()));
   const tasks=indexed.map(url=>async()=>extractRecord(url,await get(url),topic));
   if(hints.regulatory){
-   const possible=entities.filter(n=>n.length>=7&&/^[A-Za-z0-9-]+$/.test(n));
+   const possible=relevant.filter(n=>n.length>=7&&/^[A-Za-z0-9-]+$/.test(n));
+   possible.sort((a,b)=>Number(subjects.has(b.toLowerCase()))-Number(subjects.has(a.toLowerCase())));
    if(possible.length)tasks.push(()=>rule(possible[0],topic,hints,get,now));
   }
-  if(hints.finance&&entities.length)tasks.push(async()=>{
+  if(hints.finance&&relevant.length)tasks.push(async()=>{
    index??=issuers(JSON.parse(await get(directory)));
-   const company=entities.find(n=>index.get(n.toLowerCase()));
+   const company=relevant.find(n=>index.get(n.toLowerCase()));
    if(company)return filing(company,index.get(company.toLowerCase()),topic,hints,get,now);
   });
   tasks.push(...links.filter(u=>official(u)&&!indexed.includes(u)).slice(0,2).map(url=>()=>direct(url,topic,get)));
